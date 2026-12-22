@@ -10,7 +10,8 @@ use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS
 use windows_sys::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, FindWindowExW, GetWindowLongPtrW, IsWindowVisible, SetWindowPos, GWL_EXSTYLE, SWP_NOACTIVATE, SWP_NOZORDER, WM_NCACTIVATE, WS_EX_TOPMOST,
+    DefWindowProcW, GetClassNameW, GetForegroundWindow, GetWindow, IsWindowVisible, SetWindowPos, GW_HWNDPREV, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, WM_NCACTIVATE,
 };
 
 pub const NAME: &str = "layer";
@@ -122,24 +123,45 @@ fn destroy(app: &AppHandle) {
     }
 }
 
-/// A taskbar on this monitor that would still be drawn over the picture.
-fn taskbar_on_top(layer: isize) -> bool {
+/// Something else on this monitor is in front (alt-tab): then the picture goes behind that, like any
+/// window. Otherwise it's over everything, the taskbar as well.
+fn keep_order(app: &AppHandle, lowered: &mut bool) {
+    let (Some(layer), Some(main)) = (app.get_webview_window(NAME), app.get_webview_window("main")) else { return };
+    let (Ok(l), Ok(m)) = (layer.hwnd(), main.hwnd()) else { return };
+    let (l, m) = (l.0 as HWND, m.0 as HWND);
+    const STAY: u32 = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     unsafe {
-        let here = MonitorFromWindow(layer as _, MONITOR_DEFAULTTONEAREST);
-        ["Shell_TrayWnd\0", "Shell_SecondaryTrayWnd\0"].iter().any(|class| {
-            let class: Vec<u16> = class.encode_utf16().collect();
-            let mut h: HWND = std::ptr::null_mut();
-            loop {
-                h = FindWindowExW(std::ptr::null_mut(), h, class.as_ptr(), std::ptr::null());
-                if h.is_null() {
-                    return false;
-                }
-                if MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == here && IsWindowVisible(h) != 0 && GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 {
-                    return true;
-                }
+        let front = GetForegroundWindow();
+        if front.is_null() {
+            return; // Between two windows.
+        }
+        let other = front != l && front != m && MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(l, MONITOR_DEFAULTTONEAREST);
+        if other {
+            if !*lowered {
+                SetWindowPos(l, HWND_NOTOPMOST, 0, 0, 0, 0, STAY);
+                SetWindowPos(l, front, 0, 0, 0, 0, STAY);
+                *lowered = true;
             }
-        })
+        } else if (*lowered && front == l) || (!*lowered && taskbar_over(l)) {
+            SetWindowPos(l, HWND_TOPMOST, 0, 0, 0, 0, STAY);
+            *lowered = false;
+        }
     }
+}
+
+/// A taskbar on its monitor is drawn over it.
+unsafe fn taskbar_over(layer: HWND) -> bool {
+    let here = MonitorFromWindow(layer, MONITOR_DEFAULTTONEAREST);
+    let mut h = GetWindow(layer, GW_HWNDPREV);
+    while !h.is_null() {
+        let mut name = [0u16; 32];
+        let n = GetClassNameW(h, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
+        if matches!(String::from_utf16_lossy(&name[..n]).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") && IsWindowVisible(h) != 0 && MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == here {
+            return true;
+        }
+        h = GetWindow(h, GW_HWNDPREV);
+    }
+    false
 }
 
 /// Over the whole screen, still empty. Where the app's page is on that monitor (x, y), and the monitor's size.
@@ -147,7 +169,7 @@ async fn open(app: &AppHandle) -> Result<[i32; 4], String> {
     prepare(app).await?;
     app.state::<Layer>().uses.fetch_add(1, SeqCst);
     crate::tray::trace("layer opens");
-    let (at, h) = on_main(app, |app| {
+    let at = on_main(app, |app| {
         let (main, layer) = (app.get_webview_window("main")?, app.get_webview_window(NAME)?);
         let (page, h) = (main.inner_position().ok()?, layer.hwnd().ok()?.0 as isize);
         KEEP_ACTIVE.store(true, SeqCst);
@@ -156,20 +178,36 @@ async fn open(app: &AppHandle) -> Result<[i32; 4], String> {
         let _ = layer.set_fullscreen(true);
         let m = place(&main, &layer)?;
         let _ = layer.show();
+        unsafe { SetWindowPos(h as _, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
         let _ = layer.set_focus();
         if crate::amd::present() {
             crate::amd::enter(h, m[0], m[1], m[2], m[3]);
         }
-        Some(([page.x - m[0], page.y - m[1], m[2], m[3]], h))
+        Some([page.x - m[0], page.y - m[1], m[2], m[3]])
     })
     .await
     .flatten()
     .ok_or("couldn't show it")?;
-    let start = Instant::now();
-    while taskbar_on_top(h) && start.elapsed() < Duration::from_millis(250) {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    crate::tray::trace(&format!("layer up, taskbar on top {} after {} ms", taskbar_on_top(h), start.elapsed().as_millis()));
+    crate::tray::trace("layer up");
+    let (app, mine) = (app.clone(), app.state::<Layer>().uses.load(SeqCst));
+    tauri::async_runtime::spawn(async move {
+        let mut lowered = false;
+        for i in 0u32.. {
+            tokio::time::sleep(Duration::from_millis(if i < 40 { 25 } else { 120 })).await;
+            let state = app.state::<Layer>();
+            if !state.open.load(SeqCst) || state.uses.load(SeqCst) != mine {
+                break;
+            }
+            lowered = on_main(&app, move |app| {
+                if app.state::<Layer>().open.load(SeqCst) {
+                    keep_order(&app, &mut lowered);
+                }
+                lowered
+            })
+            .await
+            .unwrap_or(lowered);
+        }
+    });
     Ok(at)
 }
 

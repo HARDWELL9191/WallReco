@@ -660,5 +660,5 @@ html.layer, html.layer body { background: transparent !important; }
 /* ... and then as it is with nothing pointing at it, for that window to shrink back onto. */
 .stage.held, .stage.held img { transition: none !important; }
 .stage.held, .stage.held .stage-full { transform: none !important; }
-.stage:is(.frozen, .held) .stage-hint { opacity: 0 !important; transition: opacity 0.1s !important; }
+.stage:is(.frozen, .held) .stage-hint { opacity: 0 !important; transition: opacity 0.06s !important; }
 .stage:is(.frozen, .held) .stage-thumb { transform: scale(1.06) !important; }

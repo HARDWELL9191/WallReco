@@ -109,7 +109,7 @@ export function LayerViewer() {
       });
       if (gone) return heard();
       stop = heard;
-      const [place] = await Promise.all([native.layerOpen(), wait(el ? 110 : 0)]);
+      const [place] = await Promise.all([native.layerOpen(), wait(el ? 60 : 0)]);
       if (gone) return void native.layerClose();
       if (!place) throw new Error("no window");
       opened.current = true;
