@@ -1,0 +1,8 @@
+name: probe
+on: {push: {branches: [probe3]}}
+jobs:
+  p:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: pip install -q numpy pillow && python p.py
