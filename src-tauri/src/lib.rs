@@ -5,7 +5,10 @@ pub mod ai;
 #[cfg(windows)]
 mod amd;
 #[cfg(windows)]
-mod curtain;
+mod layer;
+#[cfg(not(windows))]
+#[path = "no_layer.rs"]
+mod layer;
 pub mod update;
 mod recovery;
 mod secure;
@@ -103,64 +106,10 @@ fn startup_default(app: &AppHandle, data: &Path) {
     }
 }
 
-/// Where the page is on the screen, in the screen's own pixels: x, y, width, height, and its monitor's x, y.
-type Place = [i32; 6];
-
-/// Covers the page's place on the screen with a still picture of it, for a change nobody should see.
-/// `at`: that place, when the page isn't there right now (it's in full screen). None: not on this system.
-#[tauri::command]
-async fn curtain_up(window: tauri::WebviewWindow, at: Option<Place>) -> Res<Option<Place>> {
-    #[cfg(windows)]
-    {
-        let place = match at {
-            Some(at) => at,
-            None => {
-                let (Ok(p), Ok(s), Ok(Some(m))) = (window.inner_position(), window.inner_size(), window.current_monitor()) else { return Ok(None) };
-                [p.x, p.y, s.width as i32, s.height as i32, m.position().x, m.position().y]
-            }
-        };
-        let app = window.app_handle().clone();
-        let (done, up) = tokio::sync::oneshot::channel();
-        let _ = window.run_on_main_thread(move || {
-            curtain::up(&app, place[0], place[1], place[2], place[3]);
-            let _ = done.send(());
-        });
-        let _ = up.await;
-        Ok(Some(place))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (window, at);
-        Ok(None)
-    }
-}
-
-#[tauri::command]
-fn curtain_down(app: AppHandle) {
-    #[cfg(windows)]
-    curtain::down(app);
-    #[cfg(not(windows))]
-    let _ = app;
-}
-
-/// Full screen for the viewer.
+/// Full screen for the viewer, when it's in the app's own window.
 #[tauri::command]
 async fn full_screen(window: tauri::WebviewWindow, on: bool) -> Res<()> {
-    #[cfg(windows)]
-    if !on {
-        let _ = window.run_on_main_thread(amd::leave);
-    }
-    window.set_fullscreen(on).map_err(|e| e.to_string())?;
-    #[cfg(windows)]
-    if on && amd::present() {
-        let w = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            if let (Ok(true), Ok(Some(m)), Ok(h)) = (w.is_fullscreen(), w.current_monitor(), w.hwnd()) {
-                amd::enter(h.0 as _, m.position().x, m.position().y, m.size().width as i32, m.size().height as i32);
-            }
-        });
-    }
-    Ok(())
+    window.set_fullscreen(on).map_err(|e| e.to_string())
 }
 
 /// Moves a downloaded wallpaper to the trash. Already gone counts as done.
@@ -365,6 +314,8 @@ pub fn run() {
         .manage(tray::Closing::default())
         .on_window_event(tray::on_window)
         .setup(|app| {
+            #[cfg(windows)]
+            app.manage(layer::Layer::default());
             let resources = app.path().resource_dir()?.join("ai");
             let data = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data)?;
@@ -388,7 +339,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            api_get, download, delete_file, set_wallpaper, full_screen, curtain_up, curtain_down, default_dir, files_exist, open_folder, state_load, state_save,
+            api_get, download, delete_file, set_wallpaper, full_screen, layer::layer_prepare, layer::layer_open, layer::layer_close, layer::layer_ready, default_dir, files_exist, open_folder, state_load, state_save,
             update_check, update_install, sync_who, sync_start, sync_finish, sync_pull, sync_push, sync_out, ai_look, ai_available, ai_set_hardware, ai_start,
             switch_status, switch_now, startup_get, startup_set, tray::closed
         ])

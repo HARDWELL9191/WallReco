@@ -45,6 +45,8 @@ export class Store {
   toasts: Toast[] = [];
   menu: MenuAt | null = null;
   viewer: Wallpaper | null = null;
+  /** Full screen gets a window of its own over the app (Windows). */
+  layered = false;
   refresh = 0;
   version = 0;
   #subs = new Set<() => void>();

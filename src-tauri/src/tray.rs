@@ -44,11 +44,6 @@ pub fn window(app: &AppHandle) -> tauri::Result<()> {
     // Shown once its page is up (page_up). The first start can take the web engine seconds, and a window
     // closed in that time took the whole app with it, or the click got lost.
     let window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.visible(false);
-    // See-through on Windows: the page is black itself, and full screen can fade to the desktop.
-    // (And without the old-style drawing surface under it: in full screen that shows, white, where the window was.)
-    #[cfg(windows)]
-    let window = window.transparent(true).no_redirection_bitmap(true);
-    #[cfg(not(windows))]
     let window = window.background_color(tauri::window::Color(0, 0, 0, 255));
     let window = window.build()?;
     crate::recovery::watch(&window);
@@ -123,10 +118,20 @@ pub fn setup(app: &AppHandle) {
 }
 
 pub fn on_window(window: &tauri::Window, event: &WindowEvent) {
+    let app = window.app_handle();
+    #[cfg(windows)]
+    match event {
+        WindowEvent::Focused(true) if window.label() == "main" => crate::layer::main_focused(app),
+        WindowEvent::CloseRequested { api, .. } if window.label() == crate::layer::NAME => {
+            api.prevent_close();
+            crate::layer::close_asked(app);
+            return;
+        }
+        _ => {}
+    }
     if let WindowEvent::CloseRequested { api, .. } = event {
         trace("close asked");
         api.prevent_close();
-        let app = window.app_handle();
         close(app, app.state::<Switcher>().to_tray() && app.state::<Closing>().tray.load(SeqCst));
     }
 }
@@ -154,6 +159,11 @@ fn close(app: &AppHandle, to_tray: bool) {
     let window = app.get_webview_window("main");
     state.saved.store(window.is_none() || !state.page.load(SeqCst), SeqCst);
     if let Some(w) = &window {
+        #[cfg(windows)]
+        {
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || crate::layer::hide(&a));
+        }
         let _ = w.hide();
         trace("hidden");
         let _ = app.emit("closing", ());

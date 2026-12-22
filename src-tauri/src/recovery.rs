@@ -132,7 +132,7 @@ fn page_lost(app: &AppHandle, why: String) {
 /// Watches the window's web engine from now on.
 #[cfg(windows)]
 pub fn watch(window: &WebviewWindow) {
-    let app = window.app_handle().clone();
+    let (app, layer) = (window.app_handle().clone(), window.label() == crate::layer::NAME);
     let _ = window.with_webview(move |view| {
         use webview2_com::Microsoft::Web::WebView2::Win32::*;
         use webview2_com::ProcessFailedEventHandler;
@@ -141,7 +141,14 @@ pub fn watch(window: &WebviewWindow) {
             let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
             unsafe { args.ProcessFailedKind(&mut kind)? };
             // WebView2 brings its other processes back by itself.
-            if matches!(kind, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
+            if layer && kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                // Off this event: the window can't go from inside it.
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    let a = app.clone();
+                    let _ = app.run_on_main_thread(move || crate::layer::lost(&a));
+                });
+            } else if matches!(kind, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
                 page_lost(&app, format!("web view process ended, kind {}", kind.0));
             }
             Ok(())

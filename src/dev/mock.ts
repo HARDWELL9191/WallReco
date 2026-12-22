@@ -78,8 +78,29 @@ export const mock: Native = {
   async startupSet(on) { sessionStorage.setItem("startup", on ? "on" : "off"); }, async closed() {},
   async defaultDir() { return "/home/tim/Pictures/WallReco"; },
   async filesExist(p) { return p.map((x) => files.has(x)); },
-  async openFolder() {}, async pickFolder() { return "/home/tim/Walls"; }, async openUrl() {}, async fullscreen() {}, async curtainDown() {},
-  async curtainUp() { return location.search === "?windows" ? [130, 90, innerWidth, innerHeight, 0, 0] : null; },
+  async openFolder() {}, async pickFolder() { return "/home/tim/Walls"; }, async openUrl() {}, async fullscreen() {},
+  // `?windows`: the full-screen window as a frame over the page, `?layer` inside it.
+  async layerPrepare() {
+    if (location.search !== "?windows") return false;
+    if (!document.querySelector("#layer")) {
+      const f = Object.assign(document.createElement("iframe"), { id: "layer", src: "/?layer" });
+      f.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;z-index:999;visibility:hidden;color-scheme:dark";
+      const up = new Promise<void>((r) => addEventListener("message", (e) => { if (e.data === "ready") r(); }));
+      document.body.append(f);
+      await up;
+    }
+    return true;
+  },
+  async layerOpen() {
+    if (!(await mock.layerPrepare!())) return null;
+    const f = document.querySelector<HTMLIFrameElement>("#layer")!;
+    f.style.visibility = "visible"; f.focus();
+    return [0, 0, innerWidth * devicePixelRatio, innerHeight * devicePixelRatio];
+  },
+  async layerClose() { (parent.document.querySelector("#layer") as HTMLElement).style.visibility = "hidden"; },
+  async layerReady() { parent.postMessage("ready"); },
+  async tell(to, m) { (to === "main" ? parent : document.querySelector<HTMLIFrameElement>("#layer")!.contentWindow!).postMessage({ to, m }); },
+  async hear(me, f) { const on = (e: MessageEvent) => { if (e.data.to === me) f(e.data.m); }; addEventListener("message", on); return () => removeEventListener("message", on); },
   async updateCheck() { await wait(400); return new URLSearchParams(location.search).has("update") ? { version: "1.0.99" } : null; },
   async updateInstall() { for (let i = 0; i < 10; i++) { await wait(150); (await import("../core/updater")).updater.moved(i, 10); } throw "The mock can't update"; },
   async stateLoad() { return localStorage.getItem("wallreco"); },

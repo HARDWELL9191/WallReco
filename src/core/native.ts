@@ -1,6 +1,7 @@
 // The app's native side (Tauri). In a plain browser during development, src/dev/mock.ts stands in.
 
 import { invoke } from "@tauri-apps/api/core";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Look } from "./rank";
@@ -10,8 +11,10 @@ export type AiHardware = "auto" | "npu" | "gpu" | "cpu";
 /** `current`: the wallpaper on the desktop. `next_at`: when it changes by itself (null: that's off). */
 export interface SwitchStatus { current: string | null; next_at: number | null; error: string | null }
 
-/** On the screen, in its own pixels: x, y, width, height, and the monitor's x and y. */
-export type Place = [number, number, number, number, number, number];
+/** Where the page is on its monitor (x, y) and how large that is, in the monitor's own pixels. */
+export type Place = [x: number, y: number, width: number, height: number];
+/** Two pages: the app's, and the full-screen picture's own window over it (Windows). */
+export type Side = "main" | "layer";
 
 export interface Native {
   get(path: string, query: [string, string][], background: boolean): Promise<any>;
@@ -40,9 +43,15 @@ export interface Native {
   pickFolder(): Promise<string | null>;
   openUrl(url: string): Promise<void>;
   fullscreen(on: boolean): Promise<void>;
-  /** A still picture of the page over its place on the screen (`at`: that place, if the page isn't there now). Null: not on this system. */
-  curtainUp(at?: Place): Promise<Place | null>;
-  curtainDown(): Promise<void>;
+  /** The full-screen picture's window, made ready but not shown. False: not on this system. */
+  layerPrepare(): Promise<boolean>;
+  /** Shows it over the whole screen: there's nothing in it yet, so nothing to see either. */
+  layerOpen(): Promise<Place | null>;
+  layerClose(): Promise<void>;
+  /** That window's page is listening. */
+  layerReady(): Promise<void>;
+  tell(to: Side, message: unknown): Promise<void>;
+  hear(me: Side, heard: (message: any) => void): Promise<() => void>;
   updateCheck(): Promise<{ version: string } | null>;
   updateInstall(): Promise<void>;
   stateLoad(): Promise<string | null>;
@@ -75,8 +84,12 @@ export const native: Native = {
   pickFolder: () => open({ directory: true, title: "Where wallpapers are saved" }) as Promise<string | null>,
   openUrl: (url) => openUrl(url),
   fullscreen: (on) => invoke("full_screen", { on }),
-  curtainUp: (at) => invoke("curtain_up", { at: at ?? null }),
-  curtainDown: () => invoke("curtain_down"),
+  layerPrepare: () => invoke("layer_prepare"),
+  layerOpen: () => invoke("layer_open"),
+  layerClose: () => invoke("layer_close"),
+  layerReady: () => invoke("layer_ready"),
+  tell: (to, message) => emitTo(to, `to-${to}`, message),
+  hear: (me, heard) => listen(`to-${me}`, (e) => heard(e.payload)),
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   stateLoad: () => invoke("state_load"),
