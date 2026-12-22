@@ -41,12 +41,27 @@ pub struct Closing {
 pub fn window(app: &AppHandle) -> tauri::Result<()> {
     crate::recovery::wait_for_the_one_before(app);
     app.state::<Closing>().page.store(false, SeqCst);
-    // Shown once it's ready. The first start can take the web engine seconds, and a window closed in
-    // that time took the whole app with it instead of leaving it in the tray.
+    // Shown once its page is up (page_up). The first start can take the web engine seconds, and a window
+    // closed in that time took the whole app with it, or the click got lost.
     let window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.visible(false).background_color(tauri::window::Color(0, 0, 0, 255)).build()?;
     crate::recovery::watch(&window);
-    window.show()?;
-    window.set_focus()
+    // A page that never comes still gets a window, so there's something to see and close.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(12));
+        if !app.state::<Closing>().page.load(SeqCst) && !closing(&app) {
+            show(&app);
+        }
+    });
+    Ok(())
+}
+
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
 }
 
 pub fn open(app: &AppHandle) {
@@ -57,10 +72,11 @@ pub fn open(app: &AppHandle) {
     std::thread::spawn(move || {
         let closing = app.state::<Closing>();
         let _one = closing.opening.lock();
-        if let Some(w) = app.get_webview_window("main") {
-            let _ = w.show();
-            let _ = w.unminimize();
-            let _ = w.set_focus();
+        if app.get_webview_window("main").is_some() {
+            // (Still loading: it shows itself in a moment.)
+            if closing.page.load(SeqCst) {
+                show(&app);
+            }
         } else if let Err(e) = window(&app) {
             eprintln!("Couldn't open the window: {e}");
         }
@@ -112,6 +128,9 @@ pub fn on_window(window: &tauri::Window, event: &WindowEvent) {
 pub fn page_up(app: &AppHandle) {
     trace("page up");
     app.state::<Closing>().page.store(true, SeqCst);
+    if !closing(app) {
+        show(app);
+    }
 }
 
 #[tauri::command]
