@@ -118,15 +118,19 @@ jobs:
           $data = "$env:APPDATA\com.tim.wallreco"
           # Closing leaves a small copy in the tray; starting it again opens the window there. The first
           # time it's closed the moment it shows up, on a machine that never ran it: the slowest start.
-          function Ready($id) { foreach ($i in 1..240) { $x = Get-Process -Id $id -ErrorAction SilentlyContinue; if (-not $x -or $x.MainWindowHandle -ne 0) { return $x }; Start-Sleep -Milliseconds 250 } }
+          # (The window by its name: .NET's MainWindowHandle also finds the helper windows of the app's libraries.)
+          Add-Type 'using System; using System.Runtime.InteropServices; public static class W { [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+            public static IntPtr Of(uint pid) { IntPtr h = IntPtr.Zero; while ((h = FindWindowEx(IntPtr.Zero, h, null, "WallReco")) != IntPtr.Zero) { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h)) return h; } return IntPtr.Zero; }
+            public static bool Close(uint pid) { var h = Of(pid); return h != IntPtr.Zero && PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); } }'
+          function Ready($id) { foreach ($i in 1..240) { $x = Get-Process -Id $id -ErrorAction SilentlyContinue; if (-not $x -or [W]::Of($id) -ne 0) { return $x }; Start-Sleep -Milliseconds 250 } }
           function Trace { (Get-Content $env:WALLRECO_TRACE -ErrorAction SilentlyContinue | ForEach-Object { $a = $_ -split ' ', 3; "$([long]$a[0] % 1000000) $($a[1]) $($a[2])" }) -join ' | ' }
           $begin = Get-Date
           $p = Ready (Start-Process src-tauri/target/release/wallreco.exe -PassThru).Id
-          if (-not $p -or $p.MainWindowHandle -eq 0) { Write-Host "::error::The window never came. $(Trace)"; exit 1 }
+          if (-not $p -or [W]::Of($p.Id) -eq 0) { Write-Host "::error::The window never came. $(Trace)"; exit 1 }
           $first = ((Get-Date) - $begin).TotalSeconds
           $slowest = 0
           foreach ($round in 1..5) {
-            $old = $p.Id; $begin = Get-Date; [void]$p.CloseMainWindow()
+            $old = $p.Id; $begin = Get-Date; [void][W]::Close($p.Id)
             foreach ($i in 1..80) {
               Start-Sleep -Milliseconds 250
               $t = @(Get-CimInstance Win32_Process -Filter "Name='wallreco.exe'")
@@ -137,26 +141,27 @@ jobs:
             if ($round -lt 5) {
               Start-Process src-tauri/target/release/wallreco.exe; Start-Sleep 1
               $p = Ready $t[0].ProcessId
-              if (-not $p -or $p.MainWindowHandle -eq 0) { Write-Host "::error::Round ${round}: starting it again didn't open the window. $(Trace)"; exit 1 }
+              if (-not $p -or [W]::Of($p.Id) -eq 0) { Write-Host "::error::Round ${round}: starting it again didn't open the window. $(Trace)"; exit 1 }
               # At once again, then with the page up.
               if ($round -gt 1) { Start-Sleep 12; $full = (Get-Process wallreco, msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB }
             }
           }
           Start-Sleep 3
           $small = (Get-Process -Id $t[0].ProcessId).PrivateMemorySize64 / 1MB
+          if ([W]::Of($t[0].ProcessId) -ne 0) { Write-Host "::error::There's still a window in the tray"; exit 1 }
           $web = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'wallreco' }).Count
           if ($web -ne 0) { Write-Host "::error::$web web view processes are still there in the tray"; exit 1 }
           $run = @('HKCU', 'HKLM') | ForEach-Object { (Get-ItemProperty "${_}:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).WallReco } | Where-Object { $_ }
           if ("$run" -notmatch '--tray') { Write-Host "::error::It doesn't start with Windows ($run)"; exit 1 }
           Start-Process src-tauri/target/release/wallreco.exe; Start-Sleep 12
           $w = @(Get-Process wallreco)
-          if ($w.Count -ne 1 -or $w[0].Id -ne $t[0].ProcessId -or $w[0].MainWindowHandle -eq 0) { Write-Host "::error::Starting it again didn't open the window"; exit 1 }
+          if ($w.Count -ne 1 -or $w[0].Id -ne $t[0].ProcessId -or [W]::Of($w[0].Id) -eq 0) { Write-Host "::error::Starting it again didn't open the window"; exit 1 }
           Write-Host ("::notice::First window after {2:N1} s, closes to the tray in {3:N1} s at most ({0:N0} MB with the window, {1:N0} MB in the tray), opens again; starts with Windows: $run" -f $full, $small, $first, $slowest)
           # The web engine dies under it: the window comes back by itself, with a page in it.
           $old = $w[0].Id
           Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           $begin = Get-Date; $back = $null
-          foreach ($i in 1..120) { Start-Sleep -Milliseconds 250; $back = @(Get-Process wallreco -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $old -and $_.MainWindowHandle -ne 0 })[0]; if ($back) { break } }
+          foreach ($i in 1..120) { Start-Sleep -Milliseconds 250; $back = @(Get-Process wallreco -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $old -and [W]::Of($_.Id) -ne 0 })[0]; if ($back) { break } }
           $took = ((Get-Date) - $begin).TotalSeconds; Start-Sleep 5
           $n = @(Get-Process wallreco -ErrorAction SilentlyContinue).Count; $v = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count
           if (-not $back -or $n -ne 1 -or $v -lt 3) { Write-Host "::error::The web engine died and the window didn't come back ($n copies, $v engine processes). $(Trace)"; exit 1 }
@@ -174,14 +179,14 @@ jobs:
           New-Item -ItemType Directory -Force $data | Out-Null
           '{"settings":{"interests":["nature","cars","anime"]}}' | Set-Content "$data\wallreco.json" -Encoding ascii
           $env:WALLRECO_AMD = '1'
-          $p = Start-Process src-tauri/target/release/wallreco.exe -PassThru; Start-Sleep 20; $p.Refresh()
-          [void][U]::ShowWindow($p.MainWindowHandle, 3); [void][U]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep 3
+          $p = Start-Process src-tauri/target/release/wallreco.exe -PassThru; Start-Sleep 20; $h = [W]::Of($p.Id)
+          [void][U]::ShowWindow($h, 3); [void][U]::SetForegroundWindow($h); Start-Sleep 3
           $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           function Colors { $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $c = @{}; for ($x = 5; $x -lt $s.Width; $x += 37) { for ($y = 60; $y -lt $s.Height; $y += 29) { $c[$b.GetPixel($x, $y).ToArgb()] = 1 } }; $c.Count }
           $home1 = Colors
           [U]::Click([int]($s.Width * 0.6), [int]($s.Height * 0.3)); Start-Sleep 6
           [U]::Click([int]($s.Width * 0.6), [int]($s.Height * 0.4)); Start-Sleep 5
-          $r = New-Object U+R; [void][U]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+          $r = New-Object U+R; [void][U]::GetWindowRect($h, [ref]$r)
           $full1 = Colors
           Write-Host "::notice::AMD way: $home1 colors on Home, $full1 in full screen; screen $($s.Width)x$($s.Height), window $($r.L),$($r.T) $($r.Rt - $r.L)x$($r.B - $r.T), veil $([U]::Line($p.Id))"
           if ($p.HasExited -or $home1 -lt 30) { Write-Host "::error::It doesn't draw the AMD way"; exit 1 }

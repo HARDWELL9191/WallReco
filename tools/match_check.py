@@ -17,7 +17,14 @@ session = ort.InferenceSession(sys.argv[1])
 
 
 def get(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "WallReco/ci"}), timeout=60).read()
+    # A dropped download or "slow down" from Wallhaven isn't the app's fault: a few tries.
+    for wait in (5, 20, 60, None):
+        try:
+            return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "WallReco/ci"}), timeout=60).read()
+        except OSError:
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
 def look(w):
