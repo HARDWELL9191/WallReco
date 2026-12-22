@@ -3,6 +3,8 @@
 
 pub mod ai;
 pub mod update;
+mod secure;
+mod sync;
 mod wallhaven;
 mod wallpaper;
 
@@ -95,11 +97,43 @@ async fn off_thread<T: Send + 'static>(engine: &Arc<ai::Engine>, f: impl FnOnce(
     tauri::async_runtime::spawn_blocking(move || f(&engine)).await.map_err(|e| e.to_string())
 }
 
-/// One vector per wallpaper: (id, what's in it) in, id -> numbers out.
+#[derive(serde::Serialize)]
+struct Look {
+    black: f32,
+    light: f32,
+    /// What's in it, for the match (None: the AI can't run here).
+    v: Option<Vec<f32>>,
+}
+
+/// Looks at wallpapers (id, preview address): what's in them and how dark they are. Each only once.
 #[tauri::command]
-async fn ai_vectors(items: Vec<(i64, String)>, engine: Ai<'_>) -> Res<HashMap<String, Vec<f32>>> {
-    let vectors = off_thread(&engine, move |e| e.vectors(&items)).await??;
-    Ok(vectors.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+async fn ai_look(items: Vec<(String, String)>, engine: Ai<'_>, client: State<'_, Wallhaven>) -> Res<HashMap<String, Look>> {
+    let mut names = HashMap::new();
+    let items: Vec<(i64, String)> = items
+        .into_iter()
+        .filter_map(|(id, url)| {
+            let key = i64::from_str_radix(&id, 36).ok()?;
+            names.insert(key, id);
+            Some((key, url))
+        })
+        .collect();
+    let mut seen = engine.known(&items.iter().map(|i| i.0).collect::<Vec<_>>());
+    let new = items.into_iter().filter(|(k, _)| !seen.contains_key(k)).collect();
+    let files = client.previews(new).await;
+    let (dark, fresh) = off_thread(&engine, move |e| {
+        let pictures: Vec<_> = files.into_iter().filter_map(|(k, b)| Some((k, ai::picture::read(&b).ok()?))).collect();
+        let dark: Vec<_> = pictures.iter().map(|(k, p)| (*k, p.black, p.light)).collect();
+        (dark, e.see(pictures))
+    })
+    .await?;
+    seen.extend(fresh.unwrap_or_default());
+    let mut out: HashMap<String, Look> = dark.into_iter().map(|(k, black, light)| (names[&k].clone(), Look { black, light, v: None })).collect();
+    for (k, mut v) in seen {
+        if let (Some(light), Some(black)) = (v.pop(), v.pop()) {
+            out.insert(names[&k].clone(), Look { black, light, v: Some(v) });
+        }
+    }
+    Ok(out)
 }
 
 #[tauri::command]
@@ -132,6 +166,47 @@ async fn update_install(app: AppHandle) -> Res<()> {
         let _ = window.emit("update", serde_json::json!({ "got": got, "total": total }));
     })
     .await
+}
+
+#[tauri::command]
+async fn sync_who(s: State<'_, sync::Sync>) -> Res<Option<String>> {
+    Ok(s.who().await)
+}
+#[tauri::command]
+async fn sync_start(s: State<'_, sync::Sync>) -> Res<sync::Code> {
+    s.start().await
+}
+#[tauri::command]
+async fn sync_finish(s: State<'_, sync::Sync>, device: String) -> Res<Option<String>> {
+    s.finish(&device).await
+}
+#[tauri::command]
+async fn sync_pull(s: State<'_, sync::Sync>) -> Res<String> {
+    s.pull().await
+}
+#[tauri::command]
+async fn sync_push(s: State<'_, sync::Sync>, data: String) -> Res<()> {
+    s.push(&data).await
+}
+#[tauri::command]
+async fn sync_out(s: State<'_, sync::Sync>) -> Res<()> {
+    s.sign_out().await
+}
+
+/// Windows keeps its own copy of an app's icon. After an update, have it look again.
+fn refresh_icons(data: &Path, version: &str) {
+    let file = data.join("last-version");
+    if std::fs::read_to_string(&file).is_ok_and(|v| v == version) {
+        return;
+    }
+    let _ = std::fs::write(&file, version);
+    #[cfg(windows)]
+    std::thread::spawn(|| {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+        let _ = std::process::Command::new("ie4uinit.exe").arg("-show").creation_flags(0x0800_0000).status();
+        unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED as _, SHCNF_IDLIST, std::ptr::null(), std::ptr::null()) };
+    });
 }
 
 fn state_file(app: &AppHandle) -> Res<PathBuf> {
@@ -174,12 +249,16 @@ pub fn run() {
             let resources = app.path().resource_dir()?.join("ai");
             let data = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data)?;
+            refresh_icons(&data, &app.package_info().version.to_string());
+            // Left by the earlier, tag-reading AI.
+            let _ = std::fs::remove_file(data.join("embeddings-bge-small-v1.bin"));
+            app.manage(sync::Sync::new(&data));
             app.manage(Arc::new(ai::Engine::new(ai::Paths { resources, data })));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             api_get, download, delete_file, set_wallpaper, default_dir, files_exist, open_folder, state_load, state_save,
-            update_check, update_install, ai_vectors, ai_available, ai_set_hardware, ai_start
+            update_check, update_install, sync_who, sync_start, sync_finish, sync_pull, sync_push, sync_out, ai_look, ai_available, ai_set_hardware, ai_start
         ])
         .run(tauri::generate_context!())
         .expect("WallReco couldn't start");

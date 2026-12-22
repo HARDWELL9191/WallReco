@@ -1,0 +1,17 @@
+// The app's own match maths on what tools/match_check.py saw: middle match % per group of wallpapers.
+import { readFileSync } from "node:fs";
+import { CATEGORIES, categoryById } from "../src/core/categories.ts";
+import packed from "../src/core/category-vectors.json" with { type: "json" };
+import { dot, forOled, match, type Taste, unpack } from "../src/core/rank.ts";
+
+const seen: Record<string, any[]> = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const words = packed as Record<string, string>, all = CATEGORIES.map((c) => unpack(words[c.id]));
+const mid = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return `${s[s.length >> 2]}/${s[s.length >> 1]}/${s[(s.length * 3) >> 2]}`; };
+const taste = (ids: string[], favorites: any[] = []): Taste => ({ favorites: favorites.map((f) => f.v), passed: [], all, interests: ids.map((id) => { const c = categoryById(id)!; return { id, v: unpack(words[id]), kind: c.q ? undefined : c.kind, oled: c.dark }; }) });
+const say = (title: string, t: Taste, skip = 0) => `${title}: ${Object.entries(seen).map(([g, l]) => `${g} ${mid(l.slice(skip).map((x) => match(x, t, x.category, new Set([g]))!))}`).join(", ")}`;
+const near = (g: string) => seen[g].slice(0, 5);
+const lines = ["Match, lower quarter/middle/upper quarter", say("likes anime + cars", taste(["anime", "cars"])), say("likes nature", taste(["nature"])), say("likes OLED", taste(["oled"])),
+  say("5 car favorites only", taste([], near("cars")), 5), say("5 cat favorites only", taste([], near("cats")), 5), say("anime + cars, 5 anime favorites", taste(["anime", "cars"], near("anime")), 5),
+  `OLED keeps ${seen.oled.filter(forOled).length} of ${seen.oled.length}; brightest kept ${Math.round(Math.max(...seen.oled.filter(forOled).map((x) => x.light)))} of 255`,
+  `model vs words: cars ${dot(seen.cars[0].v, unpack(words.cars)).toFixed(3)}`];
+console.log(`::notice::${lines.join("%0A").replaceAll("% ", "%25 ")}`);

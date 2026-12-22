@@ -17,7 +17,7 @@ export type Ratio = "16x9" | "16x10" | "21x9" | "32x9" | "any";
 export type MinRes = "4K" | "5K" | "8K";
 export type Kind = "general" | "anime" | "people";
 
-export interface Query { q?: string; kinds?: Kind[]; sort: Sort; range?: Range; ratio: Ratio; min: MinRes; color?: string }
+export interface Query { q?: string; kinds?: Kind[]; sort: Sort; range?: Range; ratio: Ratio; min: MinRes; color?: string; /** Only really black ones (checked in the app). */ dark?: boolean }
 
 export const RATIOS: { value: Ratio; label: string; detail: string }[] = [
   { value: "16x9", label: "16:9", detail: "Most monitors and TVs" },
@@ -58,7 +58,10 @@ export function params(query: Query, page = 1, seed?: string | null): [string, s
   return p;
 }
 
-export const queryKey = (q: Query) => params(q).map((x) => x.join("=")).join("&");
+export const queryKey = (q: Query) => params(q).map((x) => x.join("=")).join("&") + (q.dark ? "&dark" : "");
+
+let darkOnly = async (list: Wallpaper[]) => list;
+export const setDarkOnly = (f: typeof darkOnly) => { darkOnly = f; };
 
 /** "4K", "5K", "8K": what a file really is. */
 export function sizeLabel(w: { dimension_x: number; dimension_y: number }): string {
@@ -88,9 +91,10 @@ export const clearCache = () => cache.clear();
 
 export function search(query: Query, page = 1, seed?: string | null, background = false): Promise<Page> {
   const p = params(query, page, seed);
-  return cached(JSON.stringify(p), async () => {
+  return cached(JSON.stringify([p, query.dark]), async () => {
     const r = await get("/search", p, background);
-    return { items: (r.data as Wallpaper[]).filter(is4K), page, last: Number(r.meta?.last_page ?? 1), total: Number(r.meta?.total ?? 0), seed: r.meta?.seed ?? null };
+    const items = (r.data as Wallpaper[]).filter(is4K);
+    return { items: query.dark ? await darkOnly(items) : items, page, last: Number(r.meta?.last_page ?? 1), total: Number(r.meta?.total ?? 0), seed: r.meta?.seed ?? null };
   });
 }
 export const details = (id: string, background = false): Promise<Wallpaper> => cached(`w/${id}`, async () => (await get(`/w/${id}`, [], background)).data);

@@ -2,7 +2,6 @@
 // can be looked at in a browser. Never part of a build.
 
 import type { Native } from "../core/native";
-import { words } from "../core/rank";
 import { COLORS, type Wallpaper } from "../core/wallhaven";
 
 const SIZES = [[3840, 2160], [3840, 2160], [5120, 2880], [7680, 4320], [3840, 2160], [6000, 3375]];
@@ -51,7 +50,20 @@ export const mock: Native = {
     if (q.q === "nothing") return { data: [], meta: { current_page: 1, last_page: 1, per_page: 24, total: 0, seed: null } };
     return { data: Array.from({ length: 24 }, (_, i) => make(base + (page - 1) * 24 + i)), meta: { current_page: page, last_page: 5, per_page: 24, total: 120, seed: q.sorting === "random" ? "abc123" : null } };
   },
-  async aiVectors(items) { await wait(200); if (new URLSearchParams(location.search).has("noai")) throw "no AI"; return new Map(items.map(([k, t]) => { const v = words(t); return [k, Float32Array.from([...v].map((x) => x * 0.7).concat(0.72))]; })); },
+  async aiLook(items) {
+    await wait(150);
+    const no = new URLSearchParams(location.search).has("noai");
+    return Object.fromEntries(items.map(([id]) => {
+      const n = parseInt(id.replace(/^x+/, "") || "0", 36), v = Float32Array.from({ length: 512 }, (_, i) => 1 + Math.sin(n * 12.9 + i * (1 + (n % 7)))), len = Math.hypot(...v);
+      return [id, { black: (n % 10) / 10, light: n % 3 ? 30 : 160, v: no ? null : v.map((x) => x / len) }];
+    }));
+  },
+  async syncWho() { return sessionStorage.getItem("who"); },
+  async syncStart() { await wait(300); return { code: "WDJB-MJHT", url: "https://github.com/login/device", device: "d", interval: 1 }; },
+  async syncFinish() { sessionStorage.setItem("who", "HARDWELL9191"); return "HARDWELL9191"; },
+  async syncPull() { await wait(200); return localStorage.getItem("gist") ?? "{}"; },
+  async syncPush(d) { localStorage.setItem("gist", d); },
+  async syncOut() { sessionStorage.removeItem("who"); },
   async aiAvailable() { return { npu: null, gpu: "AMD Radeon", error: null }; },
   async aiSetHardware() {}, async aiStart() { await wait(300); return { backend: "gpu", detail: "GPU: AMD Radeon (WebGPU over Vulkan)" }; },
   async download(id) { await wait(500); const p = `/home/tim/Pictures/WallReco/wallhaven-${id}.jpg`; files.add(p); return p; },

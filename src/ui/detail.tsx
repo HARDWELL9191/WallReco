@@ -11,7 +11,7 @@ const mb = (n: number) => `${(n / 1_000_000).toFixed(1)} MB`;
 
 export function DetailPage({ hint }: { hint: Wallpaper }) {
   const s = useStore();
-  const { data, error } = useLoad(async () => { const d = await details(hint.id); s.learn(d); return d; }, [hint.id]);
+  const { data, error } = useLoad(() => details(hint.id), [hint.id]);
   const like = useLoad(() => search({ q: `like:${hint.id}`, sort: "relevance", ratio: s.settings.ratio, min: s.settings.min }), [hint.id, s.settings.ratio, s.settings.min]);
   const [loaded, setLoaded] = useState(false);
   const w = data ?? hint;

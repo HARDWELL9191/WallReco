@@ -1,0 +1,67 @@
+// Keeps favorites, Not for me and picked categories the same on every PC signed in to the same GitHub
+// account: reads the shared copy, merges, writes back only if something's new.
+
+import { merge, read, same } from "./merge";
+import { native } from "./native";
+import { message, store } from "./store";
+
+class Syncer {
+  login: string | null = null;
+  /** The code to type on GitHub while signing in. */
+  code: { code: string; url: string } | null = null;
+  busy = false;
+  last = 0;
+  error: string | null = null;
+  #timer = 0;
+  #again = false;
+  #attempt = 0;
+
+  async begin() {
+    this.login = await native.syncWho().catch(() => null);
+    store.onChange = () => this.soon(2500);
+    if (this.login) void this.now();
+    setInterval(() => { if (this.login) void this.now(); }, 5 * 60_000);
+    window.addEventListener("focus", () => { if (this.login && Date.now() - this.last > 60_000) void this.now(); });
+  }
+  soon(ms: number) { if (!this.login) return; clearTimeout(this.#timer); this.#timer = window.setTimeout(() => void this.now(), ms); }
+
+  async now() {
+    if (this.busy) { this.#again = true; return; }
+    this.busy = true;
+    store.notify();
+    try {
+      const there = read(await native.syncPull());
+      const both = merge(there, store.shared());
+      store.take(both);
+      if (!same(both, there)) await native.syncPush(JSON.stringify(both));
+      this.last = Date.now();
+      this.error = null;
+    } catch (e) {
+      this.error = message(e);
+      if (this.error.startsWith("GitHub signed this PC out")) { this.login = null; void native.syncOut().catch(() => {}); }
+    }
+    this.busy = false;
+    store.notify();
+    if (this.#again) { this.#again = false; this.soon(500); }
+  }
+
+  async signIn() {
+    const mine = ++this.#attempt;
+    this.error = null;
+    try {
+      const c = await native.syncStart();
+      if (mine !== this.#attempt) return;
+      this.code = c;
+      store.notify();
+      while (mine === this.#attempt) {
+        await new Promise((r) => setTimeout(r, (c.interval + 1) * 1000));
+        if (mine !== this.#attempt) return;
+        const login = await native.syncFinish(c.device);
+        if (login) { this.login = login; this.code = null; store.notify(); await this.now(); return; }
+      }
+    } catch (e) { if (mine === this.#attempt) { this.error = message(e); this.code = null; store.notify(); } }
+  }
+  cancel() { this.#attempt++; this.code = null; store.notify(); }
+  async signOut() { this.#attempt++; await native.syncOut().catch(() => {}); this.login = null; this.error = null; store.notify(); }
+}
+export const syncer = new Syncer();

@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { type AiHardware, native } from "./native";
+import { type Mark, merge, type Shared } from "./merge";
 import type { MinRes, Range, Ratio, Sort, Wallpaper } from "./wallhaven";
 
 export type Tab = "home" | "forYou" | "browse" | "favorites" | "downloads" | "settings";
@@ -24,8 +25,10 @@ class Store {
   downloads: Download[] = [];
   /** Passed on with "Not for me": never shown in For You or on Home again. */
   disliked: Wallpaper[] = [];
-  /** What's in the wallpapers For You has read about (newest last). */
-  tags: Record<string, string[]> = {};
+  /** Every favorite and Not for me with when it changed (also ones taken off), for syncing between PCs. */
+  marks: Record<string, Mark> = {};
+  interestsAt = 0;
+  onChange = () => {};
   /** The categories open in Browse (none: everything; several: all at once) and what's typed there. */
   categories: string[] = [];
   text = "";
@@ -50,10 +53,14 @@ class Store {
     try {
       const s = JSON.parse((await native.stateLoad()) ?? "{}");
       this.settings = { ...DEFAULTS, ...s.settings };
-      this.favorites = s.favorites ?? [];
       this.downloads = s.downloads ?? [];
-      this.disliked = s.disliked ?? [];
-      this.tags = s.tags ?? {};
+      // Saved before syncing existed: lists without times.
+      const now = Date.now(), old: Record<string, Mark> = {};
+      (s.disliked ?? []).forEach((w: Wallpaper, i: number) => { old[w.id] = { s: "n", at: now - i, w: slim(w) }; });
+      (s.favorites ?? []).forEach((w: Wallpaper, i: number) => { old[w.id] = { s: "f", at: now - i, w: slim(w) }; });
+      this.marks = s.marks ?? old;
+      this.interestsAt = s.interestsAt ?? (s.settings?.interests?.length ? 1 : 0);
+      this.#lists();
       this.current = s.current ?? null;
       this.#loaded = true;
     } catch (e) {
@@ -70,8 +77,8 @@ class Store {
     if (!this.#loaded) return;
     clearTimeout(this.#saving);
     this.#saving = window.setTimeout(() => {
-      const { settings, favorites, downloads, disliked, tags, current } = this;
-      native.stateSave(JSON.stringify({ settings, favorites, downloads, disliked, tags, current })).catch((e) => this.toast(`Couldn't save: ${message(e)}`, "error"));
+      const { settings, marks, interestsAt, downloads, current } = this;
+      native.stateSave(JSON.stringify({ settings, marks, interestsAt, downloads, current })).catch((e) => this.toast(`Couldn't save: ${message(e)}`, "error"));
     }, 150);
   }
 
@@ -83,31 +90,46 @@ class Store {
   browse(...categories: string[]) { this.categories = categories; this.text = ""; this.stacks.browse = []; this.tab = "browse"; this.notify(); }
   toggleCategory(id: string) { this.categories = this.categories.includes(id) ? this.categories.filter((c) => c !== id) : [...this.categories, id]; this.notify(); }
   open(w: Wallpaper) { this.push({ kind: "wallpaper", w }); }
-  set<K extends keyof Settings>(k: K, v: Settings[K]) { this.settings = { ...this.settings, [k]: v }; this.save(); }
+  set<K extends keyof Settings>(k: K, v: Settings[K]) {
+    this.settings = { ...this.settings, [k]: v };
+    if (k === "interests") { this.interestsAt = Date.now(); this.onChange(); }
+    this.save();
+  }
 
   // Favorites, downloads, the desktop
   isFavorite = (id: string) => this.favorites.some((f) => f.id === id);
-  toggleFavorite(w: Wallpaper) {
-    this.favorites = this.isFavorite(w.id) ? this.favorites.filter((f) => f.id !== w.id) : [slim(w), ...this.favorites];
-    this.save();
+  /** The lists, newest first, from the marks. */
+  #lists() {
+    const list = (s: Mark["s"]) => Object.values(this.marks).filter((m) => m.s === s && m.w).sort((a, b) => b.at - a.at).map((m) => m.w!);
+    this.favorites = list("f");
+    this.disliked = list("n");
   }
+  #mark(w: Wallpaper, s: Mark["s"]) {
+    this.marks = { ...this.marks, [w.id]: { s, at: Date.now(), ...(s ? { w: slim(w) } : {}) } };
+    this.#lists();
+    this.save();
+    this.onChange();
+  }
+  toggleFavorite(w: Wallpaper) { this.#mark(w, this.isFavorite(w.id) ? "" : "f"); }
   notForMe(w: Wallpaper) {
-    this.disliked = [slim(w), ...this.disliked.filter((d) => d.id !== w.id)].slice(0, 500);
-    this.favorites = this.favorites.filter((f) => f.id !== w.id);
-    this.toast("Won't show this one again", "info", { label: "Undo", run: () => { this.disliked = this.disliked.filter((d) => d.id !== w.id); this.save(); } });
+    const before = this.marks[w.id]?.s ?? "";
+    this.#mark(w, "n");
+    this.toast("Won't show this one again", "info", { label: "Undo", run: () => this.#mark(w, before === "n" ? "" : before) });
+  }
+  forgive() { for (const w of this.disliked) this.#mark(w, ""); }
+
+  // Syncing
+  shared = (): Shared => ({ marks: this.marks, interests: this.settings.interests ? { list: this.settings.interests, at: this.interestsAt } : null });
+  /** Takes in what other PCs changed (and keeps what changed here in the meantime). */
+  take(from: Shared) {
+    const all = merge(from, this.shared());
+    this.marks = all.marks;
+    if (all.interests && (all.interests.at > this.interestsAt || !this.settings.interests)) { this.settings = { ...this.settings, interests: all.interests.list }; this.interestsAt = all.interests.at; }
+    this.#lists();
     this.save();
   }
   /** Nothing For You should pick: what you have, and what you passed on. */
   hidden = () => new Set([...this.favorites, ...this.disliked, ...this.downloads.map((d) => d.w)].map((w) => w.id));
-  /** Remembers what's in a wallpaper, so it's only asked once. */
-  learn(w: Wallpaper): string[] {
-    const tags = (w.tags ?? []).map((t) => t.name);
-    this.tags[w.id] = tags;
-    const ids = Object.keys(this.tags);
-    if (ids.length > 3000) for (const id of ids.slice(0, 500)) delete this.tags[id];
-    this.save();
-    return tags;
-  }
   downloaded = (id: string) => this.downloads.find((d) => d.w.id === id);
 
   async #fetch(w: Wallpaper): Promise<string> {

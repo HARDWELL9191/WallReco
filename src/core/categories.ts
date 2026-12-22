@@ -3,7 +3,7 @@
 
 import type { Kind, Query } from "./wallhaven.ts";
 
-export interface Category { id: string; name: string; group: string; icon: string; q?: string; kind?: Kind; color?: string }
+export interface Category { id: string; name: string; group: string; icon: string; q?: string; kind?: Kind; color?: string; /** Checked by its pixels, not only its tags. */ dark?: boolean }
 
 const g = (group: string, icon: string, kind: Kind | undefined, list: (string | [name: string, q: string, more?: Partial<Category>])[]): Category[] =>
   list.map((x) => {
@@ -13,7 +13,7 @@ const g = (group: string, icon: string, kind: Kind | undefined, list: (string | 
 
 export const CATEGORIES: Category[] = [
   ...g("Popular", "sparkles", undefined, [
-    ["Anime", "", { kind: "anime" }], ["OLED", "black background", { color: "000000", icon: "moon" }], ["Nature", "nature", { kind: "general", icon: "leaf" }],
+    ["Anime", "", { kind: "anime" }], ["OLED", "black background", { color: "000000", dark: true, icon: "moon" }], ["Nature", "nature", { kind: "general", icon: "leaf" }],
     ["Cars", "car", { kind: "general", icon: "car" }], ["Space", "space", { kind: "general", icon: "planet" }], ["Games", "video games", { icon: "gamepad" }],
     ["Cities", "cityscape", { kind: "general", icon: "city" }], ["Minimal", "minimalism", { icon: "circle" }], ["People", "", { kind: "people", icon: "person" }],
   ]),
@@ -61,7 +61,7 @@ export const GROUPS = [...new Set(CATEGORIES.map((c) => c.group))];
 export const categoryById = (id: string) => CATEGORIES.find((c) => c.id === id);
 
 /** Several categories at once: wallpapers that are all of them (Anime + OLED: anime on black). */
-export function combine(ids: string[], text = ""): Pick<Query, "q" | "kinds" | "color"> {
+export function combine(ids: string[], text = ""): Pick<Query, "q" | "kinds" | "color" | "dark"> {
   const list = ids.flatMap((id) => categoryById(id) ?? []);
   // Wallhaven takes every word as "must have", so tags are simply put together, each word once.
   const words = [text.trim(), ...list.map((c) => c.q ?? "")].join(" ").split(/\s+/).filter(Boolean);
@@ -70,5 +70,5 @@ export function combine(ids: string[], text = ""): Pick<Query, "q" | "kinds" | "
   const said = new Set(list.map((c) => c.kind));
   const strong = [...said].filter((k): k is Kind => k === "anime" || k === "people");
   const kinds = strong.length ? strong : said.size === 1 && said.has("general") ? ["general" as Kind] : undefined;
-  return { q: q || undefined, kinds, color: list.find((c) => c.color)?.color };
+  return { q: q || undefined, kinds, color: list.find((c) => c.color)?.color, dark: list.some((c) => c.dark) || undefined };
 }

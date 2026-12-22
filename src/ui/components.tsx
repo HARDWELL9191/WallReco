@@ -62,7 +62,7 @@ export function useMatch(w?: Wallpaper) {
     if (!w || !ref.current) return;
     let here = false;
     const move = (now: boolean) => { if (now !== here) { here = now; if (now) reco.want(w); else reco.leave(w.id); } };
-    const io = new IntersectionObserver((e) => move(e.at(-1)!.isIntersecting), { rootMargin: "80px" });
+    const io = new IntersectionObserver((e) => move(e.at(-1)!.isIntersecting), { root: ref.current.closest(".scroll"), rootMargin: "300px" });
     io.observe(ref.current);
     return () => { io.disconnect(); move(false); };
   }, [w?.id, taste]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -307,7 +307,7 @@ export function LoadMore({ onVisible, active }: { onVisible: () => void; active:
   useEffect(() => {
     const el = ref.current;
     if (!el || !active) return;
-    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) onVisible(); }, { rootMargin: "600px" });
+    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) onVisible(); }, { root: el.closest(".scroll"), rootMargin: "900px" });
     io.observe(el);
     return () => io.disconnect();
   }, [onVisible, active]);

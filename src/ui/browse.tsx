@@ -3,6 +3,7 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { CATEGORIES, categoryById, combine, GROUPS } from "../core/categories";
+import { reco } from "../core/reco";
 import { message, store, useStore } from "../core/store";
 import { COLORS, type Kind, type MinRes, type Page, type Query, queryKey, type Range, RANGES, RATIOS, search, type Sort, SORTS, type Wallpaper } from "../core/wallhaven";
 import { Dropdown, Empty, ErrorNote, Grid, LoadMore, PageHeader, SearchField, Segmented, Spinner, WallCard } from "./components";
@@ -22,7 +23,7 @@ export function BrowsePage() {
     <div className="page">
       <PageHeader title={names || "Browse"} />
       <div className="browse-search"><SearchField value={s.text} onChange={(v) => { store.text = v; store.notify(); }} onEnter={() => setQ(s.text.trim())} placeholder={names ? `Search in ${names}` : "Search anything: porsche, tokyo night, aurora…"} /></div>
-      <Wall {...combine(s.categories, q)} sort={q ? "relevance" : "favorites"} lead={<CategoryMenu />} />
+      <Wall {...combine(s.categories, q)} sort={q ? "relevance" : "favorites"} categories={s.categories} lead={<CategoryMenu />} />
     </div>
   );
 }
@@ -90,9 +91,9 @@ function useClose(open: boolean, ref: React.RefObject<HTMLElement | null>, close
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-interface WallProps { q?: string; kinds?: Kind[]; color?: string; sort?: Sort; range?: Range; lead?: ReactNode }
+interface WallProps { categories?: string[]; dark?: boolean; q?: string; kinds?: Kind[]; color?: string; sort?: Sort; range?: Range; lead?: ReactNode }
 
-export function Wall({ q, kinds, color: color0, sort: sort0 = "favorites", range: range0 = "1y", lead }: WallProps) {
+export function Wall({ categories, dark, q, kinds, color: color0, sort: sort0 = "favorites", range: range0 = "1y", lead }: WallProps) {
   const s = useStore();
   const { ratio, min } = s.settings;
   const [sort, setSort] = useState<Sort>(sort0);
@@ -102,7 +103,7 @@ export function Wall({ q, kinds, color: color0, sort: sort0 = "favorites", range
   const what = JSON.stringify([q, kinds, sort0, range0, color0]);
   const [was, setWas] = useState(what);
   if (was !== what) { setWas(what); setSort(sort0); setRange(range0); setColor(color0); }
-  const query: Query = { q, kinds, sort, range, ratio, min, color };
+  const query: Query = { q, kinds, dark, sort, range, ratio, min, color };
   const sorts = sort0 === "relevance" ? [{ value: "relevance" as Sort, label: "Best match", icon: "search" }, ...SORTS] : SORTS;
   const current = sorts.find((x) => x.value === sort)!;
   const shape = RATIOS.find((r) => r.value === ratio)!;
@@ -119,12 +120,12 @@ export function Wall({ q, kinds, color: color0, sort: sort0 = "favorites", range
         <ColorPick value={color} onChange={setColor} />
         {changed && <button className="link-button" onClick={() => { setColor(color0); s.set("ratio", "16x9"); s.set("min", "4K"); }}>Reset filters</button>}
       </div>
-      <Results key={`${queryKey(query)}#${s.refresh}`} query={query} />
+      <Results key={`${queryKey(query)}#${s.refresh}`} query={query} categories={categories} />
     </>
   );
 }
 
-function Results({ query }: { query: Query }) {
+function Results({ query, categories }: { query: Query; categories?: string[] }) {
   const s = useStore();
   const [items, setItems] = useState<Wallpaper[]>([]);
   const [last, setLast] = useState<Page | null>(null);
@@ -138,6 +139,7 @@ function Results({ query }: { query: Query }) {
     try {
       const p = await search(query, (last?.page ?? 0) + 1, last?.seed);
       if (!alive.current) return;
+      if (categories?.length) reco.belong(p.items, categories);
       // Lists move while you scroll: the same wallpaper can come back on the next page.
       setItems((old) => { const have = new Set(old.map((w) => w.id)); return [...old, ...p.items.filter((w) => !have.has(w.id))]; });
       setLast(p);

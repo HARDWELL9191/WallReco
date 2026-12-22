@@ -620,3 +620,5 @@ body, .interests { background: #000; background-image: none; }
 .hero-text .bubble-match { margin-left: 6px; text-shadow: none; }
 .bubble-in { animation: bubble-in 0.25s ease-out; }
 @keyframes bubble-in { from { opacity: 0; } }
+.sync-code { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.sync-code strong { font-size: 34px; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; user-select: all; }

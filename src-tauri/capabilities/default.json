@@ -7,6 +7,6 @@
     "core:default",
     "core:window:allow-set-fullscreen",
     "dialog:allow-open",
-    { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://wallhaven.cc/*" }] }
+    { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://wallhaven.cc/*" }, { "url": "https://github.com/login/device" }] }
   ]
 }

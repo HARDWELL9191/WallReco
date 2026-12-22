@@ -1,7 +1,9 @@
-//! On-device embeddings of what's in a wallpaper (its tags), from JellyReco.
+//! On-device AI that looks at wallpapers (from JellyReco's engine, with a picture model).
 //!
-//! Model: BAAI bge-small-en-v1.5 (sentence embeddings, 384 numbers each; MTEB 62.2 against
-//! all-MiniLM-L6-v2's 56.3 at a similar size), run with ONNX Runtime.
+//! Model: TinyCLIP ViT-8M/16 (Microsoft, MIT), its picture half: a preview in, 512 numbers out. Its
+//! word half ran once, on the categories (src/core/category-vectors.json), so pictures and
+//! categories can be compared without shipping it. On real wallpapers it did as well as CLIP
+//! models ten times its size.
 //! Hardware, best first (each step only when its plugin ships with the build and finds hardware):
 //!  1. NPU: Snapdragon (Qualcomm's QNN plugin, Windows on Arm) or Intel Core Ultra (Intel's OpenVINO
 //!     plugin, Windows x64 and Linux; loaded on Intel processors only). The whole model on the NPU
@@ -12,25 +14,22 @@
 //! Every wallpaper is embedded once and kept in a small binary file, so the model only runs for ones it
 //! hasn't seen.
 
+pub mod picture;
 mod store;
-pub mod tokenizer;
 
 use ort::memory::DeviceType;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::Tensor;
+use picture::{Picture, SIDE};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use store::VectorStore;
-use tokenizer::WordPiece;
-
-/// Fixed shape: the NPU needs static shapes, and ~500 characters of synopsis fit in 128 tokens.
-pub const SEQ_LEN: usize = 128;
 
 /// Saved vectors; the name changes with the model, so a new model starts fresh.
-const STORE_FILE: &str = "embeddings-bge-small-v1.bin";
+const STORE_FILE: &str = "pictures-tinyclip-v1.bin";
 
 /// Qualcomm's QNN execution provider (the onnxruntime-qnn plugin).
 const QNN_EP: &str = "QNNExecutionProvider";
@@ -83,8 +82,8 @@ struct Runtime {
 }
 
 pub struct Paths {
-    /// Folder with ONNX Runtime and its plugins (QNN, OpenVINO in openvino/, WebGPU), model.onnx
-    /// and vocab.txt.
+    /// Folder with ONNX Runtime and its plugins (QNN, OpenVINO in openvino/, WebGPU), and
+    /// model.onnx.
     pub resources: PathBuf,
     /// Where the vector file and the NPU's compiled graph / cache are kept.
     pub data: PathBuf,
@@ -92,8 +91,7 @@ pub struct Paths {
 
 struct Loaded {
     session: Session,
-    tokenizer: WordPiece,
-    inputs: Vec<String>,
+    input: String,
     output: String,
     // Keeps the ONNX Runtime environment alive as long as the session.
     _env: ort::environment::Environment,
@@ -195,28 +193,16 @@ impl Engine {
         Ok(guard)
     }
 
-    pub fn cached(&self, ids: &[i64]) -> HashMap<i64, Vec<f32>> {
+    /// Wallpapers seen before: 512 numbers of what's in them, then how black and how bright they are.
+    pub fn known(&self, ids: &[i64]) -> HashMap<i64, Vec<f32>> {
         let store = self.store.lock().unwrap();
         ids.iter().filter_map(|id| store.get(*id).map(|v| (*id, v.to_vec()))).collect()
     }
 
-    /// Vectors for these shows; the model runs only for the ones not saved yet.
-    pub fn vectors(&self, items: &[(i64, String)]) -> Result<HashMap<i64, Vec<f32>>, String> {
-        let mut result = HashMap::new();
-        let mut missing = Vec::new();
-        {
-            let store = self.store.lock().unwrap();
-            for (id, text) in items {
-                match store.get(*id) {
-                    Some(v) => {
-                        result.insert(*id, v.to_vec());
-                    }
-                    None => missing.push((*id, text.as_str())),
-                }
-            }
-        }
-        if missing.is_empty() {
-            return Ok(result);
+    /// Looks at new ones and remembers them.
+    pub fn see(&self, pictures: Vec<(i64, Picture)>) -> Result<HashMap<i64, Vec<f32>>, String> {
+        if pictures.is_empty() {
+            return Ok(HashMap::new());
         }
         let mut guard = self.loaded()?;
         let loaded = match guard.as_mut().unwrap() {
@@ -224,13 +210,14 @@ impl Engine {
             Err(e) => return Err(e.clone()),
         };
         let mut fresh = Vec::new();
-        for (id, text) in missing {
-            let v = embed(loaded, text)?;
-            result.insert(id, v.clone());
+        for (id, p) in pictures {
+            let (black, light) = (p.black, p.light);
+            let mut v = embed(loaded, p.pixels)?;
+            v.extend([black, light]);
             fresh.push((id, v));
         }
         self.store.lock().unwrap().append(&fresh);
-        Ok(result)
+        Ok(fresh.into_iter().collect())
     }
 
     fn runtime(&self) -> Result<&Runtime, String> {
@@ -302,8 +289,6 @@ impl Engine {
         let env = &rt.env;
         let dir = &self.paths.resources;
         let model = dir.join("model.onnx");
-        let vocab = std::fs::read_to_string(dir.join("vocab.txt")).map_err(|e| format!("vocab.txt: {e}"))?;
-        let tokenizer = WordPiece::from_vocab(&vocab)?;
         let order: &[Hardware] = match hardware {
             Hardware::Auto | Hardware::Npu => &[Hardware::Npu, Hardware::Gpu, Hardware::Cpu],
             Hardware::Gpu => &[Hardware::Gpu, Hardware::Npu, Hardware::Cpu],
@@ -330,7 +315,7 @@ impl Engine {
                             Ok(session) => {
                                 let api = if matches!(kind, NpuKind::Qnn { .. }) { "QNN" } else { "OpenVINO" };
                                 let detail = if npu_only { format!("{name} ({api})") } else { format!("{name} with CPU help ({api})") };
-                                return Ok((finish(session, tokenizer, env.clone())?, Status { backend: backend.into(), detail: with_notes(detail, &failed) }));
+                                return Ok((finish(session, env.clone())?, Status { backend: backend.into(), detail: with_notes(detail, &failed) }));
                             }
                             Err(e) => failed.push(format!("{backend}: {}", short_reason(&e))),
                         }
@@ -345,7 +330,7 @@ impl Engine {
                     match self.gpu_session(env, &model) {
                         Ok((session, name)) => {
                             let api = if cfg!(windows) { "WebGPU over DirectX 12" } else { "WebGPU over Vulkan" };
-                            return Ok((finish(session, tokenizer, env.clone())?, Status { backend: "gpu".into(), detail: with_notes(format!("GPU: {name} ({api})"), &failed) }));
+                            return Ok((finish(session, env.clone())?, Status { backend: "gpu".into(), detail: with_notes(format!("GPU: {name} ({api})"), &failed) }));
                         }
                         Err(e) => failed.push(format!("GPU: {}", short_reason(&e))),
                     }
@@ -359,7 +344,7 @@ impl Engine {
                     if hardware == Hardware::Auto && rt.npu.is_none() && rt.gpu.is_none() {
                         why.extend(rt.notes.iter().cloned());
                     }
-                    return Ok((finish(session, tokenizer, env.clone())?, Status { backend: "cpu".into(), detail: with_notes("CPU".into(), &why) }));
+                    return Ok((finish(session, env.clone())?, Status { backend: "cpu".into(), detail: with_notes("CPU".into(), &why) }));
                 }
             }
         }
@@ -426,7 +411,7 @@ impl Engine {
         ];
         // The NPU compiles the model the first time (a few seconds); the compiled graph is saved
         // and reused on later launches.
-        let ctx = self.paths.data.join(if npu_only { "bge-small-qnn-ctx.onnx" } else { "bge-small-qnn-mixed-ctx.onnx" });
+        let ctx = self.paths.data.join(if npu_only { "tinyclip-qnn-ctx.onnx" } else { "tinyclip-qnn-mixed-ctx.onnx" });
         let builder = |save_ctx: bool| -> Result<ort::session::builder::SessionBuilder, String> {
             let mut b = base_builder(env)?;
             if npu_only {
@@ -488,52 +473,25 @@ fn base_builder(env: &ort::environment::Environment) -> Result<ort::session::bui
         .with_optimization_level(GraphOptimizationLevel::Level3)
         // Snapdragon: 2 threads (the NPU does the work). Elsewhere: up to 4 of the CPU's cores.
         .and_then(|b| b.with_intra_threads(if cfg!(all(windows, target_arch = "aarch64")) { 2 } else { std::thread::available_parallelism().map(|n| n.get().clamp(1, 4)).unwrap_or(2) }))
-        // Static shapes (the NPU needs them): one show at a time, 128 tokens.
-        .and_then(|b| b.with_dimension_override("batch_size", 1))
-        .and_then(|b| b.with_dimension_override("sequence_length", SEQ_LEN as i64))
         .map_err(|e| e.to_string())
 }
 
-fn finish(session: Session, tokenizer: WordPiece, env: ort::environment::Environment) -> Result<Loaded, String> {
-    let inputs: Vec<String> = session.inputs().iter().map(|i| i.name().to_string()).collect();
-    let outputs: Vec<String> = session.outputs().iter().map(|o| o.name().to_string()).collect();
-    let output = outputs
-        .iter()
-        .find(|n| n.as_str() == "last_hidden_state" || n.as_str() == "token_embeddings")
-        .or_else(|| outputs.first())
-        .cloned()
-        .ok_or("model has no outputs")?;
-    Ok(Loaded { session, tokenizer, inputs, output, _env: env })
+fn finish(session: Session, env: ort::environment::Environment) -> Result<Loaded, String> {
+    let input = session.inputs().first().map(|i| i.name().to_string()).ok_or("model has no input")?;
+    let output = session.outputs().first().map(|o| o.name().to_string()).ok_or("model has no output")?;
+    Ok(Loaded { session, input, output, _env: env })
 }
 
-/// bge's sentence vector: the output at the first token ([CLS]), scaled to unit length.
-fn embed(l: &mut Loaded, text: &str) -> Result<Vec<f32>, String> {
-    let enc = l.tokenizer.encode(text, SEQ_LEN);
-    let shape = [1i64, SEQ_LEN as i64];
-    let mut feeds: Vec<(String, ort::session::SessionInputValue)> = Vec::new();
-    for name in &l.inputs {
-        let data = match name.as_str() {
-            "input_ids" => enc.input_ids.clone(),
-            "attention_mask" => enc.attention_mask.clone(),
-            "token_type_ids" => enc.token_type_ids.clone(),
-            other => return Err(format!("unexpected model input {other}")),
-        };
-        let tensor = Tensor::from_array((shape, data)).map_err(|e| e.to_string())?;
-        feeds.push((name.clone(), tensor.into()));
+/// What the model sees, scaled to unit length.
+fn embed(l: &mut Loaded, pixels: Vec<f32>) -> Result<Vec<f32>, String> {
+    let tensor = Tensor::from_array(([1i64, 3, SIDE as i64, SIDE as i64], pixels)).map_err(|e| e.to_string())?;
+    let outputs = l.session.run(vec![(l.input.clone(), ort::session::SessionInputValue::from(tensor))]).map_err(|e| e.to_string())?;
+    let (_, data) = outputs[l.output.as_str()].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+    let norm = data.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if !(norm > 0.0 && norm.is_finite()) {
+        return Err("the model gave no answer".into());
     }
-    let outputs = l.session.run(feeds).map_err(|e| e.to_string())?;
-    let (out_shape, data) = outputs[l.output.as_str()].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
-    let dims: Vec<i64> = out_shape.iter().copied().collect();
-    let pooled: Vec<f32> = match dims.as_slice() {
-        [1, seq, dim] if *seq >= 1 => data[..*dim as usize].to_vec(),
-        [1, _dim] => data.to_vec(),
-        other => return Err(format!("unexpected output shape {other:?}")),
-    };
-    let norm = pooled.iter().map(|x| x * x).sum::<f32>().sqrt();
-    if !(norm > 0.0) {
-        return Err("empty embedding".into());
-    }
-    Ok(pooled.iter().map(|x| x / norm).collect())
+    Ok(data.iter().map(|x| x / norm).collect())
 }
 
 const NO_INTEL_NPU: &str = "no Intel NPU found";

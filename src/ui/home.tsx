@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { categoryById, combine } from "../core/categories";
+import { reco } from "../core/reco";
 import { useStore } from "../core/store";
 import { type Query, search, type Wallpaper } from "../core/wallhaven";
 import { Empty, ErrorNote, Match, Progress, Shelf, useLoad, useMatch, WallCard } from "./components";
@@ -26,7 +27,7 @@ export function HomePage() {
       <ForYouShelf />
       {!!items?.length && <Shelf title="Top this month" icon="star" action={{ label: "See all", run: () => s.push({ kind: "browse", title: "Top this month", sort: "toplist", range: "1M" }) }}>{items.map((w) => <WallCard key={w.id} w={w} width={s.settings.cardSize} />)}</Shelf>}
       <LazyShelf title="Trending" icon="flame" query={{ ...base, sort: "hot" }} seeAll={() => s.push({ kind: "browse", title: "Trending", sort: "hot" })} />
-      {shelves.map((c) => <LazyShelf key={c.id} title={c.name} icon={c.icon} query={{ ...base, ...combine([c.id]), sort: "favorites" }} seeAll={() => s.browse(c.id)} />)}
+      {shelves.map((c) => <LazyShelf key={c.id} title={c.name} icon={c.icon} category={c.id} query={{ ...base, ...combine([c.id]), sort: "favorites" }} seeAll={() => s.browse(c.id)} />)}
       <LazyShelf title="Just added" icon="clock" query={{ ...base, sort: "date_added" }} seeAll={() => s.push({ kind: "browse", title: "Just added", sort: "date_added" })} />
     </div>
   );
@@ -61,17 +62,17 @@ function Hero({ pool }: { pool?: Wallpaper[] }) {
 }
 
 /** Asks Wallhaven only when it's about to be seen (there's a limit on calls per minute). */
-function LazyShelf({ title, icon, query, seeAll }: { title: string; icon: string; query: Query; seeAll: () => void }) {
+function LazyShelf({ title, icon, query, seeAll, category }: { category?: string; title: string; icon: string; query: Query; seeAll: () => void }) {
   const s = useStore();
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
     if (near || !ref.current) return;
-    const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) setNear(true); }, { rootMargin: "300px" });
+    const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) setNear(true); }, { root: ref.current.closest(".scroll"), rootMargin: "500px" });
     io.observe(ref.current);
     return () => io.disconnect();
   }, [near]);
-  const { data, error, reload } = useLoad(async () => (near ? search(query) : undefined), [near, JSON.stringify(query), s.refresh]);
+  const { data, error, reload } = useLoad(async () => { if (!near) return undefined; const p = await search(query); if (category) reco.belong(p.items, [category]); return p; }, [near, JSON.stringify(query), s.refresh]);
   if (data && !data.items.length) return null;
   const w = s.settings.cardSize;
   return (

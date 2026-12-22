@@ -22,7 +22,7 @@ export function ForYouPage() {
   const change = <button className="glass-button" onClick={() => { s.choosing = true; s.notify(); }}><Icon name="sliders" size={16} /> What you like</button>;
   return (
     <div className="page">
-      <PageHeader title="For You" subtitle={reco.plain ? "Sorted by matching tags. The AI couldn't start; see Settings." : "Favorites and Not for me teach it your taste"}>
+      <PageHeader title="For You" subtitle={reco.blind ? "The AI couldn't start, so these aren't sorted by match. See Settings." : "Looks at every picture and compares it with your favorites and categories"}>
         {change}
         {reco.ready && <button className="glass-button" disabled={reco.busy} onClick={() => reco.rebuild()}><Icon name="refresh" size={16} /> New picks</button>}
       </PageHeader>

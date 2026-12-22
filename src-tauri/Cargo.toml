@@ -22,12 +22,17 @@ trash = "5"
 sha2 = "0.11"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip", "http2"] }
 tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
-unicode-normalization = "0.1"
+# Reading the previews.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # ONNX Runtime for For You's on-device AI (JellyReco's engine), loaded at run time.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The GitHub sign-in in the desktop keyring.
+secret-service = { version = "5.2", features = ["rt-tokio-crypto-rust"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }

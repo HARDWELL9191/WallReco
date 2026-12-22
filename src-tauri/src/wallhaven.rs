@@ -8,6 +8,7 @@ use tokio::sync::Mutex;
 
 const API: &str = "https://wallhaven.cc/api/v1";
 const IMAGE_HOST: &str = "w.wallhaven.cc";
+const PREVIEW_HOST: &str = "th.wallhaven.cc";
 /// Wallhaven allows 45 calls a minute; stay a little under.
 const CALLS: usize = 42;
 /// For You learning about wallpapers stops here, so what you click never waits for it.
@@ -93,6 +94,27 @@ impl Wallhaven {
             }
         }
         unreachable!()
+    }
+
+    /// Preview pictures, a few at a time (these don't count towards the 45 calls). Ones that fail are left out.
+    pub async fn previews(&self, items: Vec<(i64, String)>) -> Vec<(i64, Vec<u8>)> {
+        let mut left = items.into_iter().filter(|(_, u)| reqwest::Url::parse(u).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some(PREVIEW_HOST)));
+        let mut running = tokio::task::JoinSet::new();
+        let mut out = vec![];
+        loop {
+            while running.len() < 8 {
+                let Some((id, url)) = left.next() else { break };
+                let http = self.http.clone();
+                running.spawn(async move {
+                    let r = http.get(url).send().await.ok()?.error_for_status().ok()?;
+                    Some((id, r.bytes().await.ok()?.to_vec()))
+                });
+            }
+            match running.join_next().await {
+                Some(done) => out.extend(done.ok().flatten()),
+                None => return out,
+            }
+        }
     }
 
     pub async fn download(&self, url: &str, dir: &Path, progress: impl Fn(u64, u64)) -> Result<PathBuf, String> {

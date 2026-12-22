@@ -4,13 +4,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { Vec } from "./rank";
+import type { Look } from "./rank";
 
 export type AiHardware = "auto" | "npu" | "gpu" | "cpu";
 
 export interface Native {
   get(path: string, query: [string, string][], background: boolean): Promise<any>;
-  aiVectors(items: [number, string][]): Promise<Map<number, Vec>>;
+  aiLook(items: [id: string, preview: string][]): Promise<Record<string, Look>>;
+  syncWho(): Promise<string | null>;
+  syncStart(): Promise<{ code: string; url: string; device: string; interval: number }>;
+  syncFinish(device: string): Promise<string | null>;
+  syncPull(): Promise<string>;
+  syncPush(data: string): Promise<void>;
+  syncOut(): Promise<void>;
   aiAvailable(): Promise<{ npu: string | null; gpu: string | null; error: string | null }>;
   aiSetHardware(h: AiHardware): Promise<void>;
   aiStart(): Promise<{ backend: string; detail: string }>;
@@ -31,7 +37,13 @@ export interface Native {
 
 export const native: Native = {
   get: (path, query, background) => invoke("api_get", { path, query, background }),
-  aiVectors: async (items) => new Map(Object.entries(await invoke<Record<string, number[]>>("ai_vectors", { items })).map(([k, v]) => [Number(k), v])),
+  aiLook: (items) => invoke("ai_look", { items }),
+  syncWho: () => invoke("sync_who"),
+  syncStart: () => invoke("sync_start"),
+  syncFinish: (device) => invoke("sync_finish", { device }),
+  syncPull: () => invoke("sync_pull"),
+  syncPush: (data) => invoke("sync_push", { data }),
+  syncOut: () => invoke("sync_out"),
   aiAvailable: () => invoke("ai_available"),
   aiSetHardware: (hardware) => invoke("ai_set_hardware", { hardware }),
   aiStart: () => invoke("ai_start"),

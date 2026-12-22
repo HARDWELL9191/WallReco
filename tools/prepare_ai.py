@@ -1,5 +1,5 @@
 """Fills src-tauri/resources/ai for one build: ONNX Runtime, the plugins for that PC's AI hardware,
-and the bge-small model with fixed input shapes. Same parts and versions as JellyReco.
+and the picture half of TinyCLIP with a fixed input shape. ONNX Runtime and plugins as in JellyReco.
 
   win-arm64: Qualcomm QNN (Snapdragon NPU) + WebGPU (Adreno)
   win-x64:   Intel OpenVINO (Core Ultra NPU) + WebGPU (any DirectX 12 GPU: Nvidia, AMD, Intel)
@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 
 ORT, QNN, OPENVINO, WEBGPU = "1.31.1", "2.7.0", "1.8.1", "0.5.0"
-MODEL = "https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/main"
+MODEL = "https://huggingface.co/onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX/resolve/main/onnx/model.onnx"
 PLATFORM = {"win-arm64": "win_arm64", "win-x64": "win_amd64", "linux-x64": "manylinux_2_28_x86_64"}
 QNN_FILES = [
     "onnxruntime_providers_qnn.dll", "Qualcomm_LICENSE.pdf", "QnnHtp.dll", "QnnHtpPrepare.dll", "QnnSystem.dll", "QnnHtpNetRunExtensions.dll",
@@ -72,9 +72,20 @@ else:
     for f in need:
         assert (out / "openvino" / f).exists(), f"{f} missing from the OpenVINO plugin"
 
-for src, name in (("onnx/model.onnx", "model.onnx"), ("vocab.txt", "vocab.txt")):
-    urllib.request.urlretrieve(f"{MODEL}/{src}", out / name)
-subprocess.run([sys.executable, str(here / "static_shapes.py"), str(out / "model.onnx"), "128"], check=True)
+# The whole model (words and pictures) in, only the part from pixels to numbers out, for one picture at a time.
+import onnx  # noqa: E402
+from onnx.utils import Extractor  # noqa: E402
+
+urllib.request.urlretrieve(MODEL, work / "whole.onnx")
+part = Extractor(onnx.shape_inference.infer_shapes(onnx.load(str(work / "whole.onnx")))).extract_model(["pixel_values"], ["image_embeds"])
+for value, shape in ((part.graph.input[0], (1, 3, 224, 224)), (part.graph.output[0], (1, 512))):
+    for dim, n in zip(value.type.tensor_type.shape.dim, shape):
+        dim.ClearField("dim_param")
+        dim.dim_value = n
+del part.graph.value_info[:]
+part = onnx.shape_inference.infer_shapes(part)
+onnx.checker.check_model(part)
+onnx.save(part, str(out / "model.onnx"))
 shutil.rmtree(work, ignore_errors=True)
 for f in sorted(out.rglob("*")):
     if f.is_file():

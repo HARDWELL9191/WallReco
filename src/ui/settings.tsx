@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { type AiHardware, native } from "../core/native";
 import { reco } from "../core/reco";
 import { useStore } from "../core/store";
+import { syncer } from "../core/sync";
 import { updater } from "../core/updater";
 import { type MinRes, type Ratio, RATIOS } from "../core/wallhaven";
 import { Group, PageHeader, Progress, Segmented } from "./components";
@@ -33,9 +34,37 @@ export function SettingsPage() {
       <Group title="Appearance">
         <Row name="Card size"><Segmented value={v.cardSize} options={[{ value: 250, label: "Small" }, { value: 320, label: "Medium" }, { value: 420, label: "Large" }]} onChange={(x) => s.set("cardSize", x)} /></Row>
       </Group>
+      <SyncGroup />
       <Updates />
       <p className="footnote">Wallpapers come from Wallhaven; only safe-for-work ones are shown. This app isn't made by Wallhaven.</p>
     </div>
+  );
+}
+
+function SyncGroup() {
+  useStore();
+  const { login, code, busy, last, error } = syncer;
+  if (code) return (
+    <Group title="Sync">
+      <div className="sync-code">
+        <span>Type this code on GitHub, then allow WallReco</span>
+        <strong>{code.code}</strong>
+        <div className="row-line">
+          <button className="glass-button prominent" onClick={() => { void navigator.clipboard?.writeText(code.code).catch(() => {}); void native.openUrl(code.url); }}>Copy and open GitHub</button>
+          <button className="glass-button" onClick={() => syncer.cancel()}>Cancel</button>
+        </div>
+        <small className="muted">This page changes by itself when you're done.</small>
+      </div>
+    </Group>
+  );
+  const when = last ? `Synced at ${new Date(last).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : "Not synced yet";
+  return (
+    <Group title="Sync">
+      <Row name={login ? `Signed in as ${login}` : "Favorites on all your PCs"} detail={error ?? (login ? (busy ? "Syncing" : when) : "Favorites, Not for me and your categories, in a secret gist on your own GitHub")}>
+        {login ? <div className="row-line"><button className="glass-button" disabled={busy} onClick={() => void syncer.now()}>Sync now</button><button className="glass-button" onClick={() => void syncer.signOut()}>Sign out</button></div>
+          : <button className="glass-button" onClick={() => void syncer.signIn()}>Sign in with GitHub</button>}
+      </Row>
+    </Group>
   );
 }
 
@@ -79,7 +108,7 @@ function ForYou() {
           <button className="glass-button" onClick={() => void pick(s.settings.aiHardware)}>Test</button>
         </div>
       </Row>
-      <Row name="Not for me" detail={s.disliked.length === 1 ? "1 wallpaper passed on" : `${s.disliked.length} wallpapers passed on`}><button className="glass-button" disabled={!s.disliked.length} onClick={() => { s.disliked = []; s.save(); reco.rebuild(); s.toast("They can show up again", "success"); }}>Reset</button></Row>
+      <Row name="Not for me" detail={s.disliked.length === 1 ? "1 wallpaper passed on" : `${s.disliked.length} wallpapers passed on`}><button className="glass-button" disabled={!s.disliked.length} onClick={() => { s.forgive(); reco.rebuild(); s.toast("They can show up again", "success"); }}>Reset</button></Row>
     </Group>
   );
 }
