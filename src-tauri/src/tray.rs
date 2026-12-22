@@ -12,6 +12,16 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder, WindowEvent};
 
 pub const FLAG: &str = "--tray";
 
+/// WALLRECO_TRACE=<file>: what happens when, for the build's check.
+pub fn trace(step: &str) {
+    let Some(file) = std::env::var_os("WALLRECO_TRACE") else { return };
+    use std::io::Write;
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(f, "{ms} {} {step}", std::process::id());
+    }
+}
+
 #[derive(Default)]
 pub struct Closing {
     /// Goes up each time the window's opened: a close that was still finishing up stops.
@@ -79,6 +89,7 @@ pub fn setup(app: &AppHandle) {
 
 pub fn on_window(window: &tauri::Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
+        trace("close asked");
         api.prevent_close();
         let app = window.app_handle();
         close(app, app.state::<Switcher>().to_tray() && app.state::<Closing>().tray.load(SeqCst));
@@ -87,6 +98,7 @@ pub fn on_window(window: &tauri::Window, event: &WindowEvent) {
 
 #[tauri::command]
 pub fn closed(state: tauri::State<'_, Closing>) {
+    trace("page saved");
     state.saved.store(true, SeqCst);
 }
 
@@ -98,7 +110,9 @@ fn close(app: &AppHandle, to_tray: bool) {
     state.saved.store(window.is_none(), SeqCst);
     if let Some(w) = &window {
         let _ = w.hide();
+        trace("hidden");
         let _ = app.emit("closing", ());
+        trace("page told");
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -115,6 +129,7 @@ fn close(app: &AppHandle, to_tray: bool) {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        trace(&format!("done waiting, saved {}, busy {}", state.saved.load(SeqCst), BUSY.load(SeqCst)));
         if to_tray {
             // The new copy mustn't find this one and hand over to it.
             let (done, released) = tokio::sync::oneshot::channel();
@@ -124,7 +139,9 @@ fn close(app: &AppHandle, to_tray: bool) {
                 let _ = done.send(());
             });
             let _ = released.await;
+            trace("lock released");
             relaunch(&app).await;
+            trace("copy running");
         }
         app.exit(0);
     });

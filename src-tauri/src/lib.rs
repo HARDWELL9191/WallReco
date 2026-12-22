@@ -290,6 +290,7 @@ fn state_file(app: &AppHandle) -> Res<PathBuf> {
 
 #[tauri::command]
 fn state_load(app: AppHandle) -> Res<Option<String>> {
+    tray::trace("page loading its data");
     match std::fs::read_to_string(state_file(&app)?) {
         Ok(s) => Ok(Some(s)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -330,6 +331,7 @@ pub fn run() {
             for old in ["embeddings-bge-small-v1.bin", "pictures-tinyclip-v1.bin"] {
                 let _ = std::fs::remove_file(data.join(old));
             }
+            tray::trace("started");
             startup_default(app.handle(), &data);
             app.manage(sync::Sync::new(&data));
             app.manage(switch::Switcher::new(&data));
@@ -338,6 +340,7 @@ pub fn run() {
             if !std::env::args().any(|a| a == tray::FLAG) {
                 tray::window(app.handle())?;
             }
+            tray::trace("window and tray up");
             switch::watch(app.handle().clone());
             Ok(())
         })
