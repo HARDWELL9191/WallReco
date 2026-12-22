@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CATEGORIES } from "../src/core/categories.ts";
+import { CATEGORIES, combine } from "../src/core/categories.ts";
 import { mix, percent, score, textKey, wallpaperKey, words } from "../src/core/rank.ts";
 import { is4K, params, sizeLabel } from "../src/core/wallhaven.ts";
 
 test("every search asks for 4K and up, safe for work", () => {
-  const p = Object.fromEntries(params({ q: " cars ", sort: "toplist", ratio: "16x9", min: "4K", kind: "general" }, 2));
+  const p = Object.fromEntries(params({ q: " cars ", sort: "toplist", ratio: "16x9", min: "4K", kinds: ["general"] }, 2));
   assert.deepEqual(p, { categories: "100", purity: "100", sorting: "toplist", order: "desc", atleast: "3840x2160", q: "cars", topRange: "1M", ratios: "16x9", page: "2" });
   assert.ok(!("ratios" in Object.fromEntries(params({ sort: "hot", ratio: "any", min: "8K" }))));
 });
@@ -31,3 +31,11 @@ test("picks don't come ten of a kind in a row", () => {
   assert.equal(out.length, 7);
 });
 test("keys never collide", () => { assert.ok(wallpaperKey("94x38z") > 0 && Number.isSafeInteger(wallpaperKey("zzzzzz"))); assert.ok(textKey("a") < 0); });
+test("categories combine", () => {
+  assert.deepEqual(combine(["anime", "oled"]), { q: "black background", kinds: ["anime"], color: "000000" });
+  assert.deepEqual(combine(["nature", "cars"], "red"), { q: "red nature car", kinds: ["general"], color: undefined });
+  assert.equal(combine(["cars", "oled"]).kinds, undefined);
+  assert.deepEqual(combine(["anime", "nature"]).kinds, ["anime"]);
+  assert.deepEqual(combine([]), { q: undefined, kinds: undefined, color: undefined });
+  assert.equal(Object.fromEntries(params({ ...combine(["anime", "people"]), sort: "hot", ratio: "any", min: "4K" })).categories, "011");
+});

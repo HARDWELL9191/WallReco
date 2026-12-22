@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { native } from "./core/native";
 import { store } from "./core/store";
+import { updater } from "./core/updater";
 import { setGet } from "./core/wallhaven";
 import { App } from "./ui/app";
 import "@fontsource-variable/inter";
@@ -13,6 +14,7 @@ document.documentElement.classList.add(/Windows/.test(navigator.userAgent) ? "pl
 
 if (isTauri()) {
   void listen<{ id: string; got: number; total: number }>("download", (e) => store.progress(e.payload.id, e.payload.got, e.payload.total));
+  void listen<{ got: number; total: number }>("update", (e) => updater.moved(e.payload.got, e.payload.total));
   // No browser menu over the app (text fields keep theirs).
   window.addEventListener("contextmenu", (e) => { if (!(e.target as HTMLElement).closest("input")) e.preventDefault(); });
 } else if (import.meta.env.DEV) {
@@ -32,3 +34,4 @@ window.addEventListener("pointermove", (e) => {
 await store.load();
 void native.aiSetHardware(store.settings.aiHardware).catch(() => {});
 createRoot(document.getElementById("root")!).render(<App />);
+updater.watch();

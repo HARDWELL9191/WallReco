@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>
-<linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4aa8ff"/><stop offset=".55" stop-color="#6a63ff"/><stop offset="1" stop-color="#d65fa8"/></linearGradient>
-<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity=".16"/></linearGradient>
-<clipPath id="c"><rect x="176" y="252" width="672" height="430" rx="84"/></clipPath></defs>
+<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2b2b2f"/><stop offset="1" stop-color="#0c0c0e"/></linearGradient>
+<linearGradient id="m" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f4f4f6"/><stop offset="1" stop-color="#8d8d95"/></linearGradient>
+<clipPath id="c"><rect x="204" y="284" width="616" height="456" rx="92"/></clipPath></defs>
 <rect x="52" y="52" width="920" height="920" rx="212" fill="url(#b)"/>
-<rect x="55" y="55" width="914" height="914" rx="209" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="6"/>
-<rect x="176" y="252" width="672" height="430" rx="84" fill="url(#g)"/>
-<g clip-path="url(#c)"><circle cx="660" cy="378" r="58" fill="#fff"/><path d="M120 720 370 428 566 650 660 552 900 780V800H120Z" fill="#fff" fill-opacity=".92"/></g>
-<rect x="180" y="256" width="664" height="422" rx="80" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="10"/>
-<rect x="392" y="752" width="240" height="36" rx="18" fill="#fff"/></svg>
+<rect x="55" y="55" width="914" height="914" rx="209" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="6"/>
+<g clip-path="url(#c)"><rect x="204" y="284" width="616" height="456" fill="#000"/><circle cx="650" cy="420" r="52" fill="#f4f4f6"/>
+<path d="M130 780 398 476Q420 452 442 476L700 780Z" fill="url(#m)"/><path d="M500 780 628 634Q650 610 672 634L880 860H500Z" fill="#5d5d65"/></g>
+<rect x="204" y="284" width="616" height="456" rx="92" fill="none" stroke="#f4f4f6" stroke-width="30"/></svg>

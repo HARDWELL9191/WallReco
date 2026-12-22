@@ -6,12 +6,12 @@ import type { MinRes, Range, Ratio, Sort, Wallpaper } from "./wallhaven";
 
 export type Tab = "home" | "forYou" | "browse" | "favorites" | "downloads" | "settings";
 export type Route = { kind: "wallpaper"; w: Wallpaper } | { kind: "browse"; title: string; q?: string; sort?: Sort; range?: Range };
-export interface Settings { theme: "system" | "dark" | "light"; ratio: Ratio; min: MinRes; dir: string | null; cardSize: number; interests: string[] | null; aiHardware: AiHardware }
+export interface Settings { ratio: Ratio; min: MinRes; dir: string | null; cardSize: number; interests: string[] | null; aiHardware: AiHardware }
 export interface Download { w: Wallpaper; path: string; at: number }
 interface Toast { id: number; text: string; tone: "info" | "success" | "error"; action?: { label: string; run: () => void } }
 export interface MenuAt { x: number; y: number; w: Wallpaper }
 
-const DEFAULTS: Settings = { theme: "dark", ratio: "16x9", min: "4K", dir: null, cardSize: 320, interests: null, aiHardware: "auto" };
+const DEFAULTS: Settings = { ratio: "16x9", min: "4K", dir: null, cardSize: 320, interests: null, aiHardware: "auto" };
 
 /** What's saved about a wallpaper: enough to draw its card without asking Wallhaven again. */
 const slim = ({ tags: _t, uploader: _u, ...w }: Wallpaper): Wallpaper => w;
@@ -26,8 +26,8 @@ class Store {
   disliked: Wallpaper[] = [];
   /** What's in the wallpapers For You has read about (newest last). */
   tags: Record<string, string[]> = {};
-  /** The category open in Browse (null: everything) and what's typed there. */
-  category: string | null = null;
+  /** The categories open in Browse (none: everything; several: all at once) and what's typed there. */
+  categories: string[] = [];
   text = "";
   choosing = false;
   /** The wallpaper on the desktop now (set from the app). */
@@ -80,7 +80,8 @@ class Store {
   select(tab: Tab) { if (tab === this.tab) this.stacks[tab] = []; this.tab = tab; this.notify(); }
   push(r: Route) { this.stacks[this.tab] = [...this.stack(), r]; this.menu = null; this.notify(); }
   pop() { this.stacks[this.tab] = this.stack().slice(0, -1); this.notify(); }
-  browse(category: string | null) { this.category = category; this.text = ""; this.stacks.browse = []; this.tab = "browse"; this.notify(); }
+  browse(...categories: string[]) { this.categories = categories; this.text = ""; this.stacks.browse = []; this.tab = "browse"; this.notify(); }
+  toggleCategory(id: string) { this.categories = this.categories.includes(id) ? this.categories.filter((c) => c !== id) : [...this.categories, id]; this.notify(); }
   open(w: Wallpaper) { this.push({ kind: "wallpaper", w }); }
   set<K extends keyof Settings>(k: K, v: Settings[K]) { this.settings = { ...this.settings, [k]: v }; this.save(); }
 
@@ -146,11 +147,11 @@ class Store {
   forget(id: string) { this.downloads = this.downloads.filter((d) => d.w.id !== id); this.save(); }
   async openFolder() { try { await native.openFolder(this.settings.dir); } catch (e) { this.toast(message(e), "error"); } }
 
-  toast(text: string, tone: Toast["tone"] = "info", action?: Toast["action"]) {
+  toast(text: string, tone: Toast["tone"] = "info", action?: Toast["action"], ms = tone === "error" ? 8000 : 4000) {
     const id = Date.now() + Math.random();
     this.toasts = [...this.toasts.slice(-2), { id, text, tone, action }];
     this.notify();
-    setTimeout(() => this.dismiss(id), tone === "error" ? 8000 : 4000);
+    setTimeout(() => this.dismiss(id), ms);
   }
   dismiss(id: number) { this.toasts = this.toasts.filter((t) => t.id !== id); this.notify(); }
 }

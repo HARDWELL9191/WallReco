@@ -1,7 +1,7 @@
 // For You. Finds wallpapers from the categories you picked and ones like your favorites, reads their
 // tags, and lets the on-device AI put the closest to your taste first. Nothing about you leaves the PC.
 
-import { categoryById } from "./categories";
+import { categoryById, combine } from "./categories";
 import { native } from "./native";
 import { message, store } from "./store";
 import { details, type Query, search, type Wallpaper } from "./wallhaven";
@@ -50,8 +50,7 @@ class Reco {
     this.#sources = [
       ...store.favorites.slice(0, 12).sort(() => Math.random() - 0.5).slice(0, 2).map((f): Source => ({ id: `like:${f.id}`, query: { q: `like:${f.id}`, sort: "relevance" }, page: 0, last: 9 })),
       ...shuffled.map((id, i): Source => {
-        const c = categoryById(id);
-        return { id, query: { q: c?.q, kind: c?.kind, color: c?.color, sort: i % 2 ? "toplist" : "favorites", range: "1y" }, page: Math.floor(Math.random() * 2), last: 9 };
+        return { id, query: { ...combine([id]), sort: i % 2 ? "toplist" : "favorites", range: "1y" }, page: Math.floor(Math.random() * 2), last: 9 };
       }),
     ];
     void this.more();

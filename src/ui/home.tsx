@@ -1,7 +1,7 @@
 // Home: today's pick, For You, what's popular, then a shelf per category you like.
 
 import { useEffect, useRef, useState } from "react";
-import { categoryById } from "../core/categories";
+import { categoryById, combine } from "../core/categories";
 import { useStore } from "../core/store";
 import { type Query, search, type Wallpaper } from "../core/wallhaven";
 import { Empty, ErrorNote, Progress, Shelf, useLoad, WallCard } from "./components";
@@ -26,7 +26,7 @@ export function HomePage() {
       <ForYouShelf />
       {!!items?.length && <Shelf title="Top this month" icon="star" action={{ label: "See all", run: () => s.push({ kind: "browse", title: "Top this month", sort: "toplist", range: "1M" }) }}>{items.map((w) => <WallCard key={w.id} w={w} width={s.settings.cardSize} />)}</Shelf>}
       <LazyShelf title="Trending" icon="flame" query={{ ...base, sort: "hot" }} seeAll={() => s.push({ kind: "browse", title: "Trending", sort: "hot" })} />
-      {shelves.map((c) => <LazyShelf key={c.id} title={c.name} icon={c.icon} query={{ ...base, q: c.q, kind: c.kind, color: c.color, sort: "favorites" }} seeAll={() => s.browse(c.id)} />)}
+      {shelves.map((c) => <LazyShelf key={c.id} title={c.name} icon={c.icon} query={{ ...base, ...combine([c.id]), sort: "favorites" }} seeAll={() => s.browse(c.id)} />)}
       <LazyShelf title="Just added" icon="clock" query={{ ...base, sort: "date_added" }} seeAll={() => s.push({ kind: "browse", title: "Just added", sort: "date_added" })} />
     </div>
   );

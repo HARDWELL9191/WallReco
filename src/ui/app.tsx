@@ -5,6 +5,7 @@ import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState
 import icon from "../assets/icon.png";
 import { native } from "../core/native";
 import { type Route, store, type Tab, useStore } from "../core/store";
+import { updater } from "../core/updater";
 import { clearCache } from "../core/wallhaven";
 import { BrowsePage, ListPage } from "./browse";
 import { ErrorNote, Progress } from "./components";
@@ -19,11 +20,6 @@ export function App() {
   const s = useStore();
   const [seen, setSeen] = useState<Set<Tab>>(new Set(["home"]));
   if (!seen.has(s.tab)) setSeen(new Set(seen).add(s.tab));
-
-  useEffect(() => {
-    if (s.settings.theme === "system") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = s.settings.theme;
-  }, [s.settings.theme]);
 
   // F5 / Ctrl+R refreshes, Ctrl+F searches, Alt+← and the mouse back button go back.
   useEffect(() => {
@@ -62,7 +58,15 @@ export function App() {
           {Nav({ tab: "favorites", name: "Favorites", ic: "heart", count: s.favorites.length })}
           {Nav({ tab: "downloads", name: "Downloads", ic: "download", count: s.downloads.length })}
           <div className="nav-gap" />
-          <div className="nav-bottom">{Nav({ tab: "settings", name: "Settings", ic: "settings" })}</div>
+          <div className="nav-bottom">
+            {(updater.state === "found" || updater.state === "installing") && (
+              <button className="nav-item nav-update" disabled={updater.state === "installing"} onClick={() => void updater.install()}>
+                {updater.state === "installing" ? <Progress value={updater.progress} size={18} /> : <Icon name="download" size={20} />}
+                <span className="nav-label">{updater.state === "installing" ? "Updating" : `Update to ${updater.version}`}</span>
+              </button>
+            )}
+            {Nav({ tab: "settings", name: "Settings", ic: "settings" })}
+          </div>
         </nav>
         <main className="content">
           {[...seen].map((t) => {

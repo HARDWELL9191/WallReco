@@ -71,7 +71,7 @@ export function Interests() {
               {CATEGORIES.filter((c) => c.group === g).map((c) => {
                 const picked = on.includes(c.id);
                 return (
-                  <button key={c.id} className={`pick-tile ${picked ? "on" : ""}`} style={{ ["--t" as string]: c.tint }} aria-pressed={picked} onClick={() => setOn(picked ? on.filter((x) => x !== c.id) : [...on, c.id])}>
+                  <button key={c.id} className={`pick-tile ${picked ? "on" : ""}`} aria-pressed={picked} onClick={() => setOn(picked ? on.filter((x) => x !== c.id) : [...on, c.id])}>
                     <Icon name={c.icon} size={20} /><span>{c.name}</span>{picked && <Icon name="check" size={16} strokeWidth={2.6} />}
                   </button>
                 );

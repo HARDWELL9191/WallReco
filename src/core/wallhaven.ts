@@ -15,9 +15,9 @@ export type Sort = "hot" | "toplist" | "favorites" | "views" | "date_added" | "r
 export type Range = "1w" | "1M" | "3M" | "6M" | "1y";
 export type Ratio = "16x9" | "16x10" | "21x9" | "32x9" | "any";
 export type MinRes = "4K" | "5K" | "8K";
-export type Kind = "all" | "general" | "anime" | "people";
+export type Kind = "general" | "anime" | "people";
 
-export interface Query { q?: string; kind?: Kind; sort: Sort; range?: Range; ratio: Ratio; min: MinRes; color?: string }
+export interface Query { q?: string; kinds?: Kind[]; sort: Sort; range?: Range; ratio: Ratio; min: MinRes; color?: string }
 
 export const RATIOS: { value: Ratio; label: string; detail: string }[] = [
   { value: "16x9", label: "16:9", detail: "Most monitors and TVs" },
@@ -42,12 +42,12 @@ export const MIN: Record<MinRes, [number, number]> = { "4K": [3840, 2160], "5K":
 /** The colors Wallhaven can search by. */
 export const COLORS = ["660000", "990000", "cc0000", "cc3333", "ea4c88", "993399", "663399", "333399", "0066cc", "0099cc", "66cccc", "77cc33", "669900", "336600", "666600", "999900", "cccc33", "ffff00", "ffcc33", "ff9900", "ff6600", "cc6633", "996633", "663300", "000000", "999999", "cccccc", "ffffff", "424153"];
 
-const KINDS: Record<Kind, string> = { all: "111", general: "100", anime: "010", people: "001" };
+const KINDS: Kind[] = ["general", "anime", "people"];
 
 export function params(query: Query, page = 1, seed?: string | null): [string, string][] {
   const [w, h] = MIN[query.min];
   const p: [string, string][] = [
-    ["categories", KINDS[query.kind ?? "all"]], ["purity", "100"], ["sorting", query.sort], ["order", "desc"], ["atleast", `${w}x${h}`],
+    ["categories", KINDS.map((k) => (!query.kinds || query.kinds.includes(k) ? 1 : 0)).join("")], ["purity", "100"], ["sorting", query.sort], ["order", "desc"], ["atleast", `${w}x${h}`],
   ];
   if (query.q?.trim()) p.push(["q", query.q.trim()]);
   if (query.sort === "toplist") p.push(["topRange", query.range ?? "1M"]);

@@ -2,8 +2,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import { type AiHardware, native } from "../core/native";
 import { reco } from "../core/reco";
 import { useStore } from "../core/store";
+import { updater } from "../core/updater";
 import { type MinRes, type Ratio, RATIOS } from "../core/wallhaven";
-import { Group, PageHeader, Segmented } from "./components";
+import { Group, PageHeader, Progress, Segmented } from "./components";
 import { Select } from "./select";
 
 export function SettingsPage() {
@@ -30,11 +31,27 @@ export function SettingsPage() {
       </Group>
       <ForYou />
       <Group title="Appearance">
-        <Row name="Theme"><Segmented value={v.theme} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System" }]} onChange={(x) => s.set("theme", x)} /></Row>
         <Row name="Card size"><Segmented value={v.cardSize} options={[{ value: 250, label: "Small" }, { value: 320, label: "Medium" }, { value: 420, label: "Large" }]} onChange={(x) => s.set("cardSize", x)} /></Row>
       </Group>
-      <p className="footnote">WallReco {import.meta.env.VITE_APP_VERSION ?? "1.0.0"}. Wallpapers come from Wallhaven; only safe-for-work ones are shown. This app isn't made by Wallhaven.</p>
+      <Updates />
+      <p className="footnote">Wallpapers come from Wallhaven; only safe-for-work ones are shown. This app isn't made by Wallhaven.</p>
     </div>
+  );
+}
+
+function Updates() {
+  useStore();
+  const { state, version, progress, error } = updater;
+  const mine = `You have ${import.meta.env.VITE_APP_VERSION ?? "1.0.0"}`;
+  const says = error ?? (state === "found" ? `WallReco ${version} is out. ${mine}` : state === "installing" ? "WallReco restarts by itself when it's done" : state === "current" ? `${mine}, the latest version` : mine);
+  return (
+    <Group title="Updates">
+      <Row name="WallReco" detail={says}>
+        {state === "found" ? <button className="glass-button prominent" onClick={() => void updater.install()}>Update and restart</button>
+          : state === "installing" ? <button className="glass-button" disabled><Progress value={progress} size={16} /> Updating{progress === null ? "" : ` ${Math.round(progress * 100)}%`}</button>
+          : <button className="glass-button" disabled={state === "checking"} onClick={() => void updater.check()}>{state === "checking" ? "Checking" : "Check for updates"}</button>}
+      </Row>
+    </Group>
   );
 }
 

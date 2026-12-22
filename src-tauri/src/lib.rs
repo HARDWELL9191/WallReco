@@ -2,6 +2,7 @@
 //! sets the desktop background, and keeps settings, favorites and downloads in one file.
 
 pub mod ai;
+pub mod update;
 mod wallhaven;
 mod wallpaper;
 
@@ -100,6 +101,22 @@ async fn ai_start(engine: Ai<'_>) -> Res<ai::Status> {
     off_thread(&engine, |e| e.start()).await
 }
 
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Res<Option<update::Update>> {
+    update::check(&app.package_info().version.to_string()).await
+}
+
+/// Looks again (the newest build may have changed since), downloads, installs and restarts.
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Res<()> {
+    let found = update::check(&app.package_info().version.to_string()).await?.ok_or("You already have the latest version.")?;
+    let window = app.clone();
+    update::install(app, found, move |got, total| {
+        let _ = window.emit("update", serde_json::json!({ "got": got, "total": total }));
+    })
+    .await
+}
+
 fn state_file(app: &AppHandle) -> Res<PathBuf> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -145,7 +162,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             api_get, download, set_wallpaper, default_dir, files_exist, open_folder, state_load, state_save,
-            ai_vectors, ai_available, ai_set_hardware, ai_start
+            update_check, update_install, ai_vectors, ai_available, ai_set_hardware, ai_start
         ])
         .run(tauri::generate_context!())
         .expect("WallReco couldn't start");
