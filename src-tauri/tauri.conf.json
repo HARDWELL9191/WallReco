@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "WallReco",
+  "version": "1.0.0",
+  "identifier": "com.tim.wallreco",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "WallReco", "width": 1360, "height": 880, "minWidth": 960, "minHeight": 600, "center": true }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: https://th.wallhaven.cc https://w.wallhaven.cc",
+        "font-src": "'self' data:",
+        "connect-src": "'self' ipc: http://ipc.localhost",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
+      },
+      "freezePrototype": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["appimage", "nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"],
+    "shortDescription": "4K-and-up wallpapers",
+    "longDescription": "Browse, download and set 4K-and-up wallpapers from Wallhaven.",
+    "copyright": "Unofficial Wallhaven client",
+    "category": "Graphics",
+    "windows": { "nsis": { "installMode": "currentUser", "displayLanguageSelector": false } }
+  }
+}

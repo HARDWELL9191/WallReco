@@ -1,0 +1,60 @@
+// Development only: a pretend Wallhaven (made-up pictures, the documented answer format) so the app
+// can be looked at in a browser. Never part of a build.
+
+import type { Native } from "../core/native";
+import { COLORS, type Wallpaper } from "../core/wallhaven";
+
+const SIZES = [[3840, 2160], [3840, 2160], [5120, 2880], [7680, 4320], [3840, 2160], [6000, 3375]];
+const NAMES = ["mountains", "lake", "night", "forest", "sunset", "clouds", "city lights", "car", "stars", "minimalism", "snow", "ocean"];
+
+function picture(seed: number, w: number, h: number): string {
+  const r = (n: number) => { const x = Math.sin(seed * 127.1 + n * 311.7) * 43758.5453; return x - Math.floor(x); };
+  const hue = Math.floor(r(1) * 360), h2 = (hue + 40 + r(2) * 80) % 360;
+  const ridge = (base: number, amp: number, k: number) => {
+    let d = `M0 90`;
+    for (let x = 0; x <= 160; x += 8) d += `L${x} ${(base - amp * Math.abs(Math.sin(x / (14 + k * 5) + r(k) * 9)) - r(k * 31 + x) * 3).toFixed(1)}`;
+    return `${d}L160 90Z`;
+  };
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="hsl(${hue} 60% 16%)"/><stop offset=".7" stop-color="hsl(${h2} 75% 58%)"/></linearGradient></defs><rect width="160" height="90" fill="url(#s)"/><circle cx="${30 + r(3) * 100}" cy="${22 + r(4) * 24}" r="${5 + r(5) * 9}" fill="hsl(${h2} 95% 82%)"/><path d="${ridge(62, 22, 1)}" fill="hsl(${hue} 42% 34%)"/><path d="${ridge(74, 16, 2)}" fill="hsl(${hue} 46% 22%)"/><path d="${ridge(86, 10, 3)}" fill="hsl(${hue} 52% 11%)"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function make(n: number): Wallpaper {
+  const [x, y] = SIZES[n % SIZES.length];
+  const id = n.toString(36).padStart(6, "x");
+  const thumb = picture(n, 300, 200);
+  return {
+    id, url: `https://wallhaven.cc/w/${id}`, views: 1200 + (n * 977) % 90000, favorites: 20 + (n * 53) % 4000, source: "", purity: "sfw",
+    category: ["general", "anime", "general", "people"][n % 4], dimension_x: x, dimension_y: y, resolution: `${x}x${y}`, ratio: "1.78",
+    file_size: 2_400_000 + (n * 733_331) % 14_000_000, file_type: n % 2 ? "image/jpeg" : "image/png", created_at: "2026-11-03 10:20:30",
+    colors: [0, 5, 9, 14, 24].map((k) => `#${COLORS[(n + k) % COLORS.length]}`), path: picture(n, 1920, 1080), thumbs: { large: thumb, original: thumb, small: thumb },
+  };
+}
+const hash = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7);
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const files = new Set<string>();
+
+export const calls: string[] = [];
+export const mock: Native = {
+  async get(path, query) {
+    calls.push(`${path}?${query.map((q) => q.join("=")).join("&")}`);
+    (window as any).__calls = calls;
+    await wait(120);
+    if (new URLSearchParams(location.search).has("offline")) throw "Couldn't reach Wallhaven. Check your internet connection.";
+    if (path.startsWith("/w/")) {
+      const n = parseInt(path.slice(3).replace(/^x+/, "") || "0", 36);
+      return { data: { ...make(n), uploader: { username: "mockuser" }, tags: [0, 3, 5, 8].map((k, i) => ({ id: k, name: NAMES[(n + k) % NAMES.length], category: "", purity: i === 9 ? "" : "sfw" })) } };
+    }
+    const q = Object.fromEntries(query);
+    const page = Number(q.page ?? 1), base = hash(JSON.stringify({ ...q, page: 0 }));
+    if (q.q === "nothing") return { data: [], meta: { current_page: 1, last_page: 1, per_page: 24, total: 0, seed: null } };
+    return { data: Array.from({ length: 24 }, (_, i) => make(base + (page - 1) * 24 + i)), meta: { current_page: page, last_page: 5, per_page: 24, total: 120, seed: q.sorting === "random" ? "abc123" : null } };
+  },
+  async download(id) { await wait(500); const p = `/home/tim/Pictures/WallReco/wallhaven-${id}.jpg`; files.add(p); return p; },
+  async setWallpaper() { await wait(100); },
+  async defaultDir() { return "/home/tim/Pictures/WallReco"; },
+  async filesExist(p) { return p.map((x) => files.has(x)); },
+  async openFolder() {}, async pickFolder() { return "/home/tim/Walls"; }, async openUrl() {}, async fullscreen() {},
+  async stateLoad() { return localStorage.getItem("wallreco"); },
+  async stateSave(d) { localStorage.setItem("wallreco", d); },
+};

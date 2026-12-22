@@ -1,0 +1,33 @@
+import { createRoot } from "react-dom/client";
+import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { native } from "./core/native";
+import { store } from "./core/store";
+import { setGet } from "./core/wallhaven";
+import { App } from "./ui/app";
+import "@fontsource-variable/inter";
+import "./styles.css";
+
+// Windows (WebView2) and Linux (WebKitGTK) differ in the font and in the glass's lens.
+document.documentElement.classList.add(/Windows/.test(navigator.userAgent) ? "platform-windows" : "platform-linux");
+
+if (isTauri()) {
+  void listen<{ id: string; got: number; total: number }>("download", (e) => store.progress(e.payload.id, e.payload.got, e.payload.total));
+  // No browser menu over the app (text fields keep theirs).
+  window.addEventListener("contextmenu", (e) => { if (!(e.target as HTMLElement).closest("input")) e.preventDefault(); });
+} else if (import.meta.env.DEV) {
+  Object.assign(native, (await import("./dev/mock")).mock);
+}
+setGet(native.get);
+
+// Light follows the pointer on glass you can press.
+window.addEventListener("pointermove", (e) => {
+  const el = (e.target as Element).closest?.<HTMLElement>(".glass-button, .round-button, .segmented button");
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty("--mx", `${e.clientX - r.left}px`);
+  el.style.setProperty("--my", `${e.clientY - r.top}px`);
+}, { passive: true });
+
+await store.load();
+createRoot(document.getElementById("root")!).render(<App />);
