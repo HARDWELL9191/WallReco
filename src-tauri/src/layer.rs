@@ -65,7 +65,6 @@ fn place(main: &WebviewWindow, layer: &WebviewWindow) -> Option<[i32; 4]> {
 async fn prepare(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<Layer>();
     let _one = state.making.lock().await;
-    let mine = state.uses.fetch_add(1, SeqCst) + 1;
     if app.get_webview_window(NAME).is_none() {
         state.ready.store(false, SeqCst);
         let main = app.get_webview_window("main").ok_or("no window")?;
@@ -105,6 +104,13 @@ async fn prepare(app: &AppHandle) -> Result<(), String> {
         }
         tokio::time::sleep(Duration::from_millis(8)).await;
     }
+    clean_up_later(app);
+    Ok(())
+}
+
+/// Gone for good if nothing asks for it before KEEP is over.
+fn clean_up_later(app: &AppHandle) {
+    let mine = app.state::<Layer>().uses.fetch_add(1, SeqCst) + 1;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(KEEP).await;
@@ -112,9 +118,9 @@ async fn prepare(app: &AppHandle) -> Result<(), String> {
         let _one = state.making.lock().await;
         if state.uses.load(SeqCst) == mine && !state.open.load(SeqCst) {
             destroy(&app);
+            crate::tray::trace("layer cleaned up");
         }
     });
-    Ok(())
 }
 
 fn destroy(app: &AppHandle) {
@@ -226,6 +232,7 @@ pub fn hide(app: &AppHandle) {
     }
     KEEP_ACTIVE.store(false, SeqCst);
     crate::tray::trace("layer hidden");
+    clean_up_later(app);
 }
 
 /// The app's window was picked while the picture's over it (from the taskbar, say): that's what's in front.
