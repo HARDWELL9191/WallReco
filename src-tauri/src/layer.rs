@@ -27,6 +27,8 @@ pub struct Layer {
     /// It's over the screen.
     open: AtomicBool,
     uses: AtomicU64,
+    /// How often it was opened.
+    times: AtomicU64,
 }
 
 /// The app's title bar goes on looking like the active window's: it's still what one sees.
@@ -195,13 +197,13 @@ async fn open(app: &AppHandle) -> Result<[i32; 4], String> {
     .flatten()
     .ok_or("couldn't show it")?;
     crate::tray::trace("layer up");
-    let (app, mine) = (app.clone(), app.state::<Layer>().uses.load(SeqCst));
+    let (app, mine) = (app.clone(), app.state::<Layer>().times.fetch_add(1, SeqCst) + 1);
     tauri::async_runtime::spawn(async move {
         let mut lowered = false;
         for i in 0u32.. {
             tokio::time::sleep(Duration::from_millis(if i < 40 { 25 } else { 120 })).await;
             let state = app.state::<Layer>();
-            if !state.open.load(SeqCst) || state.uses.load(SeqCst) != mine {
+            if !state.open.load(SeqCst) || state.times.load(SeqCst) != mine {
                 break;
             }
             lowered = on_main(&app, move |app| {
