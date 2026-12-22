@@ -70,7 +70,8 @@ test("OLED, Dark and Light", () => {
   const l = (black: number, light: number, white = 0) => ({ black, light, white, v: null });
   const night = l(0.01, 72), pink = l(0, 141, 0.05), black = l(0.8, 20), plain = l(0, 217, 0.58);
   const is = (x: ReturnType<typeof l>) => (["oled", "dark", "light"] as const).filter((s) => shaded(x, [s]));
-  assert.deepEqual([night, pink, black, plain].map(is), [["dark"], ["light"], ["oled"], []]);
+  const storm = l(0.1, 92, 0.03);
+  assert.deepEqual([night, storm, pink, black, plain].map(is), [["dark"], ["dark"], ["light"], ["oled"], []]);
   assert.ok(shaded(night, ["oled", "dark"]) && shaded(black, ["oled", "dark"]) && !shaded(pink, ["oled", "dark"]));
   assert.deepEqual(combine(["anime", "dark"]), { q: undefined, kinds: ["anime"], color: undefined, shade: ["dark"] });
   assert.deepEqual(combine(["anime", "dark", "oled"]), { q: undefined, kinds: ["anime"], color: undefined, shade: ["dark", "oled"] });
