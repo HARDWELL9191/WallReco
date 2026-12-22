@@ -9,6 +9,12 @@ export interface Look { black: number; light: number; v: Vec | null }
 /** Black enough for an OLED: a good part of its pixels off, and nothing big and bright. */
 export const forOled = (l: Look) => l.black >= 0.4 && l.light <= 60;
 
+/** More dark than light overall, whatever the color: night skies, neon, dusk. */
+export const isDark = (l: Look) => l.light <= 85;
+/** oled: for an OLED. dark: dark, but not one of those. both: either. */
+export type Shade = "oled" | "dark" | "both";
+export const shaded = (l: Look, s: Shade) => (s === "oled" ? forOled(l) : s === "dark" ? isDark(l) && !forOled(l) : isDark(l) || forOled(l));
+
 /** Straight lines between measured points. */
 const curve = (points: [number, number][]) => (x: number) => {
   if (x <= points[0][0]) return points[0][1];
@@ -27,7 +33,7 @@ export function center(v: Vec, average: Vec): Float32Array {
 const fits = curve([[-0.05, 4], [-0.01, 22], [0.02, 45], [0.05, 70], [0.075, 84], [0.11, 95], [0.14, 98]]);
 
 /** Favorites and passed ones are centered; categories are as they come. */
-export interface Taste { average: Vec; favorites: Vec[]; passed: Vec[]; interests: { id: string; v: Vec; kind?: string; oled?: boolean }[]; all: Vec[] }
+export interface Taste { average: Vec; favorites: Vec[]; passed: Vec[]; interests: { id: string; v: Vec; kind?: string; shade?: Shade }[]; all: Vec[] }
 
 /** 1 to 99. `category` is Wallhaven's own (anime, people…); `found` the categories whose search it came from. */
 export function match(l: Look, t: Taste, category = "", found?: Set<string>): number | null {
@@ -42,7 +48,8 @@ export function match(l: Look, t: Taste, category = "", found?: Set<string>): nu
   if (t.interests.length) {
     const usual = t.all.reduce((s, c) => s + dot(v, c), 0) / t.all.length;
     parts.push(Math.max(...t.interests.map((i) => {
-      if (i.oled) return forOled(l) ? 55 + 40 * Math.min(1, l.black) : 8;
+      if (i.shade === "oled") return forOled(l) ? 55 + 40 * Math.min(1, l.black) : 8;
+      if (i.shade) return isDark(l) ? 60 + 25 * (1 - l.light / 85) : 8;
       let m = dot(v, i.v) - usual;
       // Wallhaven says it's this kind, or lists it under this category: it is in it, the picture says how much.
       if (i.kind ? i.kind === category : found?.has(i.id)) m = Math.max(m + 0.01, 0.025);

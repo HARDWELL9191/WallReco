@@ -1,6 +1,8 @@
 // Wallhaven's API v1: searches (always 4K and up), one wallpaper's details, and a short-lived cache
 // so going back and forth doesn't spend the 45 calls a minute.
 
+import type { Shade } from "./rank.ts";
+
 export interface Wallpaper {
   id: string; url: string; views: number; favorites: number; source?: string;
   purity: string; category: string; dimension_x: number; dimension_y: number; resolution: string; ratio: string;
@@ -17,7 +19,7 @@ export type Ratio = "16x9" | "16x10" | "21x9" | "32x9" | "any";
 export type MinRes = "4K" | "5K" | "8K";
 export type Kind = "general" | "anime" | "people";
 
-export interface Query { q?: string; kinds?: Kind[]; sort: Sort; range?: Range; ratio: Ratio; min: MinRes; color?: string; /** Only really black ones (checked in the app). */ dark?: boolean }
+export interface Query { q?: string; kinds?: Kind[]; sort: Sort; range?: Range; ratio: Ratio; min: MinRes; color?: string; /** Checked in the app, by its pixels. */ shade?: Shade }
 
 export const RATIOS: { value: Ratio; label: string; detail: string }[] = [
   { value: "16x9", label: "16:9", detail: "Most monitors and TVs" },
@@ -58,10 +60,10 @@ export function params(query: Query, page = 1, seed?: string | null): [string, s
   return p;
 }
 
-export const queryKey = (q: Query) => params(q).map((x) => x.join("=")).join("&") + (q.dark ? "&dark" : "");
+export const queryKey = (q: Query) => params(q).map((x) => x.join("=")).join("&") + (q.shade ? `&${q.shade}` : "");
 
-let darkOnly = async (list: Wallpaper[]) => list;
-export const setDarkOnly = (f: typeof darkOnly) => { darkOnly = f; };
+let shadeOnly = async (list: Wallpaper[], _s: Shade) => list;
+export const setShadeOnly = (f: typeof shadeOnly) => { shadeOnly = f; };
 
 /** "4K", "5K", "8K": what a file really is. */
 export function sizeLabel(w: { dimension_x: number; dimension_y: number }): string {
@@ -89,12 +91,26 @@ function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
 }
 export const clearCache = () => cache.clear();
 
-export function search(query: Query, page = 1, seed?: string | null, background = false): Promise<Page> {
+function ask(query: Query, page: number, seed?: string | null, background = false): Promise<Page> {
   const p = params(query, page, seed);
-  return cached(JSON.stringify([p, query.dark]), async () => {
+  return cached(JSON.stringify([p, query.shade]), async () => {
     const r = await get("/search", p, background);
     const items = (r.data as Wallpaper[]).filter(is4K);
-    return { items: query.dark ? await darkOnly(items) : items, page, last: Number(r.meta?.last_page ?? 1), total: Number(r.meta?.total ?? 0), seed: r.meta?.seed ?? null };
+    return { items: query.shade ? await shadeOnly(items, query.shade) : items, page, last: Number(r.meta?.last_page ?? 1), total: Number(r.meta?.total ?? 0), seed: r.meta?.seed ?? null };
   });
+}
+
+/** One page of wallpapers. By shade, most of a page can drop out: then the next ones are added, up to
+ *  four, and `page` in the answer is the last one read. */
+export async function search(query: Query, page = 1, seed?: string | null, background = false): Promise<Page> {
+  let got = await ask(query, page, seed, background);
+  if (!query.shade) return got;
+  for (let n = 1; n < 4 && got.items.length < 12 && got.page < got.last; n++) {
+    const more = await ask(query, got.page + 1, got.seed, background).catch(() => null);
+    if (!more) break; // what's there already is still good
+    const have = new Set(got.items.map((w) => w.id));
+    got = { ...more, items: [...got.items, ...more.items.filter((w) => !have.has(w.id))] };
+  }
+  return got;
 }
 export const details = (id: string, background = false): Promise<Wallpaper> => cached(`w/${id}`, async () => (await get(`/w/${id}`, [], background)).data);

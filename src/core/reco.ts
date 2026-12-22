@@ -5,9 +5,9 @@
 import { CATEGORIES, categoryById, combine } from "./categories";
 import packed from "./category-vectors.json" with { type: "json" };
 import { native } from "./native";
-import { center, forOled, type Look, match, mix, type Taste, unpack, type Vec } from "./rank";
+import { center, type Look, match, mix, type Shade, shaded, type Taste, unpack, type Vec } from "./rank";
 import { message, store } from "./store";
-import { type Query, search, setDarkOnly, type Wallpaper } from "./wallhaven";
+import { type Query, search, setShadeOnly, type Wallpaper } from "./wallhaven";
 
 export interface Pick { w: Wallpaper; from: string }
 interface Source { id: string; query: Omit<Query, "ratio" | "min">; page: number; last: number }
@@ -48,10 +48,10 @@ class Reco {
       if (seen.length) this.blind = seen.every(([, l]) => !l.v);
     }
   }
-  /** Only the ones that are really black. One that can't be checked stays out. */
-  async darkOnly(list: Wallpaper[]): Promise<Wallpaper[]> {
+  /** Only the ones really that dark. One that can't be checked stays out. */
+  async shadeOnly(list: Wallpaper[], s: Shade): Promise<Wallpaper[]> {
     await this.look(list);
-    return list.filter((w) => { const l = this.#looks.get(w.id); return !!l && forOled(l); });
+    return list.filter((w) => { const l = this.#looks.get(w.id); return !!l && shaded(l, s); });
   }
   belong(list: Wallpaper[], categories: string[]) {
     for (const w of list) { const s = this.#found.get(w.id) ?? new Set(); for (const c of categories) s.add(c); this.#found.set(w.id, s); }
@@ -89,7 +89,7 @@ class Reco {
     this.#tasteKey = key;
     return this.#taste = {
       average, favorites: seen(liked), passed: seen(passed), all: allWords,
-      interests: (store.settings.interests ?? []).flatMap((id) => { const c = categoryById(id), v = words.get(id); return c && v ? [{ id, v, kind: c.q ? undefined : c.kind, oled: c.dark }] : []; }),
+      interests: (store.settings.interests ?? []).flatMap((id) => { const c = categoryById(id), v = words.get(id); return c && v ? [{ id, v, kind: c.q ? undefined : c.kind, shade: c.shade }] : []; }),
     };
   }
   #percent(w: Wallpaper, t: Taste): number | null {
@@ -175,7 +175,7 @@ class Reco {
         let r = await search({ ...s.query, ratio, min }, s.page + 1, null, true);
         // Started past the end of a short category: take its first page.
         if (r.last < s.page + 1) r = await search({ ...s.query, ratio, min }, 1, null, true);
-        s.page++;
+        s.page = Math.max(s.page + 1, r.page);
         s.last = r.last;
         if (!s.id.startsWith("like:")) this.belong(r.items, [s.id]);
         return r.items.map((w) => ({ w, from: s.id }));
@@ -194,4 +194,4 @@ class Reco {
 }
 
 export const reco = new Reco();
-setDarkOnly((list) => reco.darkOnly(list));
+setShadeOnly((list, s) => reco.shadeOnly(list, s));

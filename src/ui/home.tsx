@@ -9,7 +9,7 @@ import { Empty, ErrorNote, Match, Progress, Shelf, useLoad, useMatch, WallCard }
 import { ForYouShelf } from "./foryou";
 import { Icon } from "./icons";
 
-const DEFAULTS = ["anime", "oled", "nature", "cars", "space", "games"];
+const DEFAULTS = ["anime", "oled", "dark", "nature", "cars", "space", "games"];
 
 export function HomePage() {
   const s = useStore();

@@ -3,6 +3,7 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { CATEGORIES, categoryById, combine, GROUPS } from "../core/categories";
+import type { Shade } from "../core/rank";
 import { reco } from "../core/reco";
 import { message, store, useStore } from "../core/store";
 import { COLORS, type Kind, type MinRes, type Page, type Query, queryKey, type Range, RANGES, RATIOS, search, type Sort, SORTS, type Wallpaper } from "../core/wallhaven";
@@ -91,9 +92,9 @@ function useClose(open: boolean, ref: React.RefObject<HTMLElement | null>, close
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-interface WallProps { categories?: string[]; dark?: boolean; q?: string; kinds?: Kind[]; color?: string; sort?: Sort; range?: Range; lead?: ReactNode }
+interface WallProps { categories?: string[]; shade?: Shade; q?: string; kinds?: Kind[]; color?: string; sort?: Sort; range?: Range; lead?: ReactNode }
 
-export function Wall({ categories, dark, q, kinds, color: color0, sort: sort0 = "favorites", range: range0 = "1y", lead }: WallProps) {
+export function Wall({ categories, shade, q, kinds, color: color0, sort: sort0 = "favorites", range: range0 = "1y", lead }: WallProps) {
   const s = useStore();
   const { ratio, min } = s.settings;
   const [sort, setSort] = useState<Sort>(sort0);
@@ -103,7 +104,7 @@ export function Wall({ categories, dark, q, kinds, color: color0, sort: sort0 = 
   const what = JSON.stringify([q, kinds, sort0, range0, color0]);
   const [was, setWas] = useState(what);
   if (was !== what) { setWas(what); setSort(sort0); setRange(range0); setColor(color0); }
-  const query: Query = { q, kinds, dark, sort, range, ratio, min, color };
+  const query: Query = { q, kinds, shade, sort, range, ratio, min, color };
   const sorts = sort0 === "relevance" ? [{ value: "relevance" as Sort, label: "Best match", icon: "search" }, ...SORTS] : SORTS;
   const current = sorts.find((x) => x.value === sort)!;
   const shape = RATIOS.find((r) => r.value === ratio)!;
