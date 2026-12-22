@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { type AiHardware, native } from "../core/native";
 import { reco } from "../core/reco";
-import { useStore } from "../core/store";
+import { message, type Unit, useStore } from "../core/store";
 import { syncer } from "../core/sync";
 import { updater } from "../core/updater";
 import { type MinRes, type Ratio, RATIOS } from "../core/wallhaven";
@@ -30,6 +30,8 @@ export function SettingsPage() {
           </div>
         </Row>
       </Group>
+      <AutoSwitch />
+      <Running />
       <ForYou />
       <Group title="Appearance">
         <Row name="Card size"><Segmented value={v.cardSize} options={[{ value: 250, label: "Small" }, { value: 320, label: "Medium" }, { value: 420, label: "Large" }]} onChange={(x) => s.set("cardSize", x)} /></Row>
@@ -40,6 +42,70 @@ export function SettingsPage() {
     </div>
   );
 }
+
+const UNITS: Unit[] = ["minutes", "hours", "days", "weeks"];
+
+/** "today at 18:40", "tomorrow at 08:00", "Friday at 08:00", "3 January at 08:00". */
+function when(at: number) {
+  const d = new Date(at), day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(d) - day(new Date())) / 86_400_000);
+  const date = days <= 0 ? "today" : days === 1 ? "tomorrow" : days < 7 ? d.toLocaleDateString("en-GB", { weekday: "long" }) : d.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  return `${date} at ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+function AutoSwitch() {
+  const s = useStore();
+  const a = s.settings.autoSwitch;
+  const [text, setText] = useState(String(a.n));
+  const [busy, setBusy] = useState(false);
+  // Saved first: the native side reads its schedule from there.
+  const set = async (x: Partial<typeof a>) => { s.set("autoSwitch", { ...a, ...x }); await s.flush(); s.switched(await native.switchStatus()); };
+  // Counts when you're done typing, so "12" isn't "1" on the way.
+  const done = () => { const n = Math.min(999, Math.max(1, Math.round(Number(text)) || a.n)); setText(String(n)); if (n !== a.n) void set({ n }); };
+  const now = async () => {
+    setBusy(true);
+    try { if (!(await native.switchNow())) s.toast("Add another favorite first"); } catch (e) { s.toast(message(e), "error"); }
+    setBusy(false);
+  };
+  const next = s.switching?.error ?? (s.favorites.length < 2 ? "Add at least two favorites for it to go through" : s.switching?.next_at ? `Next: ${when(Math.max(Date.now(), s.switching.next_at))}` : "");
+  return (
+    <Group title="Auto switch">
+      <Row name="Change my wallpaper by itself" detail="Goes through your favorites in random order">
+        <Switch on={a.on} set={(on) => void set({ on })} label="Change my wallpaper by itself" />
+      </Row>
+      {a.on && <>
+        <Row name="Every" detail="By your PC's clock. After a longer break it changes once">
+          <div className="row-line">
+            <input className="every" type="number" min={1} max={999} value={text} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} aria-label="How many" />
+            <Select value={a.unit} onChange={(e) => void set({ unit: e.target.value as Unit })} aria-label="Unit">{UNITS.map((u) => <option key={u} value={u}>{a.n === 1 ? u.slice(0, -1) : u}</option>)}</Select>
+          </div>
+        </Row>
+        <Row name="Wallpaper" detail={next}><button className="glass-button" disabled={busy} onClick={() => void now()}>{busy ? "Changing" : "Change now"}</button></Row>
+      </>}
+    </Group>
+  );
+}
+
+function Running() {
+  const s = useStore();
+  const [startup, setStartup] = useState<boolean | null>(null);
+  useEffect(() => { void native.startupGet().then(setStartup).catch(() => {}); }, []);
+  const start = async (on: boolean) => { setStartup(on); try { await native.startupSet(on); } catch (e) { setStartup(!on); s.toast(message(e), "error"); } };
+  return (
+    <Group title="In the background">
+      <Row name="Keep running when closed" detail="Closing the window leaves WallReco in the tray, by the clock. Off: closing quits it">
+        <Switch on={s.settings.closeToTray} set={(on) => s.set("closeToTray", on)} label="Keep running when closed" />
+      </Row>
+      <Row name="Start with the PC" detail="Opens in the tray, without a window">
+        <Switch on={!!startup} disabled={startup === null} set={(on) => void start(on)} label="Start with the PC" />
+      </Row>
+    </Group>
+  );
+}
+
+const Switch = ({ on, set, label, disabled }: { on: boolean; set: (on: boolean) => void; label: string; disabled?: boolean }) => (
+  <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => set(e.target.checked)} aria-label={label} />
+);
 
 function SyncGroup() {
   useStore();
@@ -57,10 +123,10 @@ function SyncGroup() {
       </div>
     </Group>
   );
-  const when = last ? `Synced at ${new Date(last).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : "Not synced yet";
+  const synced = last ? `Synced at ${new Date(last).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : "Not synced yet";
   return (
     <Group title="Sync">
-      <Row name={login ? `Signed in as ${login}` : "Favorites on all your PCs"} detail={error ?? (login ? (busy ? "Syncing" : when) : "Favorites, Not for me and your categories, in a secret gist on your own GitHub")}>
+      <Row name={login ? `Signed in as ${login}` : "Favorites on all your PCs"} detail={error ?? (login ? (busy ? "Syncing" : synced) : "Favorites, Not for me and your categories, in a secret gist on your own GitHub")}>
         {login ? <div className="row-line"><button className="glass-button" disabled={busy} onClick={() => void syncer.now()}>Sync now</button><button className="glass-button" onClick={() => void syncer.signOut()}>Sign out</button></div>
           : <button className="glass-button" onClick={() => void syncer.signIn()}>Sign in with GitHub</button>}
       </Row>

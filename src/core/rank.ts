@@ -10,7 +10,7 @@ export interface Look { black: number; white: number; light: number; v: Vec | nu
 export const forOled = (l: Look) => l.black >= 0.4 && l.light <= 60;
 
 /** Average brightness (0 to 255) where Dark ends and Light begins. Real wallpapers under it look dark, even with lightning or neon in them. */
-const LIGHT_FROM = 95;
+const LIGHT_FROM = 93;
 /** More dark than light overall, whatever the color: night skies, neon, dusk. */
 export const isDark = (l: Look) => l.light <= LIGHT_FROM;
 /** Bright, in any color, but not on a plain white background. */

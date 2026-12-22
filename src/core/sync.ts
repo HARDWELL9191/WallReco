@@ -13,6 +13,7 @@ class Syncer {
   last = 0;
   error: string | null = null;
   #timer = 0;
+  #waiting = false;
   #again = false;
   #attempt = 0;
 
@@ -23,11 +24,18 @@ class Syncer {
     setInterval(() => { if (this.login) void this.now(); }, 5 * 60_000);
     window.addEventListener("focus", () => { if (this.login && Date.now() - this.last > 60_000) void this.now(); });
   }
-  soon(ms: number) { if (!this.login) return; clearTimeout(this.#timer); this.#timer = window.setTimeout(() => void this.now(), ms); }
+  /** Before the window closes: sends what hasn't gone out yet. */
+  async finish() {
+    if (!this.login || !this.#waiting) return;
+    clearTimeout(this.#timer);
+    await this.now();
+  }
+  soon(ms: number) { if (!this.login) return; clearTimeout(this.#timer); this.#waiting = true; this.#timer = window.setTimeout(() => void this.now(), ms); }
 
   async now() {
     if (this.busy) { this.#again = true; return; }
     this.busy = true;
+    this.#waiting = false;
     store.notify();
     try {
       const there = read(await native.syncPull());

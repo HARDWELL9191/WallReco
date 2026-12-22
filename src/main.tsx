@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { native } from "./core/native";
+import { native, type SwitchStatus } from "./core/native";
 import { store } from "./core/store";
 import { syncer } from "./core/sync";
 import { updater } from "./core/updater";
@@ -16,6 +16,9 @@ document.documentElement.classList.add(/Windows/.test(navigator.userAgent) ? "pl
 if (isTauri()) {
   void listen<{ id: string; got: number; total: number }>("download", (e) => store.progress(e.payload.id, e.payload.got, e.payload.total));
   void listen<{ got: number; total: number }>("update", (e) => updater.moved(e.payload.got, e.payload.total));
+  void listen<SwitchStatus>("switched", (e) => store.switched(e.payload));
+  // The window's gone from view: save, then say it can really go.
+  void listen("closing", async () => { await store.flush(); await syncer.finish().catch(() => {}); await store.flush(); void native.closed(); });
   // No browser menu over the app (text fields keep theirs).
   window.addEventListener("contextmenu", (e) => { if (!(e.target as HTMLElement).closest("input")) e.preventDefault(); });
 } else if (import.meta.env.DEV) {

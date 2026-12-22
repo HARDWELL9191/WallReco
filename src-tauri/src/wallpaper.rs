@@ -20,6 +20,25 @@ pub fn set(path: &Path) -> Result<(), String> {
     linux::set(path, &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
 }
 
+/// Keeps the AppImage's own libraries and folders from another program.
+#[cfg(not(windows))]
+pub fn clean(c: &mut std::process::Command) {
+    for k in [
+        "LD_LIBRARY_PATH", "LD_PRELOAD", "GTK_PATH", "GTK_EXE_PREFIX", "GTK_DATA_PREFIX", "GTK_IM_MODULE_FILE", "GDK_PIXBUF_MODULE_FILE",
+        "GIO_MODULE_DIR", "GIO_EXTRA_MODULES", "GSETTINGS_SCHEMA_DIR", "GDK_BACKEND", "QT_PLUGIN_PATH", "PYTHONHOME", "PYTHONPATH",
+    ] {
+        c.env_remove(k);
+    }
+    // The AppImage puts its own folders first here too (GNOME's settings schemas are found through one).
+    if let Ok(app) = std::env::var("APPDIR") {
+        for k in ["XDG_DATA_DIRS", "PATH"] {
+            let Ok(dirs) = std::env::var(k) else { continue };
+            let kept: Vec<&str> = dirs.split(':').filter(|d| !d.is_empty() && !d.starts_with(app.as_str())).collect();
+            if kept.is_empty() { c.env_remove(k); } else { c.env(k, kept.join(":")); }
+        }
+    }
+}
+
 #[cfg(not(windows))]
 mod linux {
     use std::path::Path;
@@ -29,17 +48,7 @@ mod linux {
     fn run(program: &str, args: &[&str]) -> Result<String, String> {
         let mut c = Command::new(program);
         c.args(args);
-        for k in [
-            "LD_LIBRARY_PATH", "LD_PRELOAD", "GTK_PATH", "GTK_EXE_PREFIX", "GTK_DATA_PREFIX", "GTK_IM_MODULE_FILE", "GDK_PIXBUF_MODULE_FILE",
-            "GIO_MODULE_DIR", "GIO_EXTRA_MODULES", "GSETTINGS_SCHEMA_DIR", "GDK_BACKEND", "QT_PLUGIN_PATH", "PYTHONHOME", "PYTHONPATH",
-        ] {
-            c.env_remove(k);
-        }
-        // The AppImage puts its own folders first here too (GNOME's settings schemas are found through it).
-        if let (Ok(dirs), Ok(app)) = (std::env::var("XDG_DATA_DIRS"), std::env::var("APPDIR")) {
-            let kept: Vec<&str> = dirs.split(':').filter(|d| !d.is_empty() && !d.starts_with(app.as_str())).collect();
-            if kept.is_empty() { c.env_remove("XDG_DATA_DIRS"); } else { c.env("XDG_DATA_DIRS", kept.join(":")); }
-        }
+        super::clean(&mut c);
         let out = c.output().map_err(|e| format!("{program}: {e}"))?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())

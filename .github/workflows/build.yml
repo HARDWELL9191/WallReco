@@ -117,8 +117,21 @@ jobs:
           $p = Start-Process src-tauri/target/release/wallreco.exe -PassThru
           Start-Sleep 15
           if ($p.HasExited) { Write-Host "::error::The app closed by itself (code $($p.ExitCode))"; exit 1 }
-          Write-Host "::notice::The app starts and stays open"
-          Stop-Process $p -Force
+          # Closing leaves a small copy in the tray; starting it again opens the window there.
+          $full = (Get-Process wallreco, msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+          $p.Refresh(); [void]$p.CloseMainWindow(); Start-Sleep 15
+          $t = @(Get-CimInstance Win32_Process -Filter "Name='wallreco.exe'")
+          if ($t.Count -ne 1 -or $t[0].ProcessId -eq $p.Id -or $t[0].CommandLine -notmatch '--tray') { Write-Host "::error::Closing didn't leave one copy in the tray: $($t | ForEach-Object { $_.CommandLine })"; exit 1 }
+          $small = (Get-Process -Id $t[0].ProcessId).PrivateMemorySize64 / 1MB
+          $web = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'wallreco' }).Count
+          if ($web -ne 0) { Write-Host "::error::$web web view processes are still there in the tray"; exit 1 }
+          $run = @('HKCU', 'HKLM') | ForEach-Object { (Get-ItemProperty "${_}:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).WallReco } | Where-Object { $_ }
+          if ("$run" -notmatch '--tray') { Write-Host "::error::It doesn't start with Windows ($run)"; exit 1 }
+          Start-Process src-tauri/target/release/wallreco.exe; Start-Sleep 12
+          $w = @(Get-Process wallreco)
+          if ($w.Count -ne 1 -or $w[0].Id -ne $t[0].ProcessId -or $w[0].MainWindowHandle -eq 0) { Write-Host "::error::Starting it again didn't open the window"; exit 1 }
+          Write-Host ("::notice::Starts, closes to the tray ({0:N0} MB with the window, {1:N0} MB in the tray), opens again; starts with Windows: $run" -f $full, $small)
+          Stop-Process -Name wallreco -Force
       - name: Collect (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -132,6 +145,7 @@ jobs:
           ./WallReco-x86_64.AppImage --appimage-extract > /dev/null
           bundled=$(ls squashfs-root/usr/lib | grep -E "^(libGL|libGLX|libEGL|libgbm|libdrm|libglapi|libGLdispatch)\.so|mesa" || true)
           find squashfs-root -name model.onnx | grep -q . || { echo "::error::The AI model isn't in the AppImage"; exit 1; }
+          find squashfs-root -name 'lib*appindicator3.so*' | grep -q . || { echo "::error::The tray's library isn't in the AppImage"; exit 1; }
           rm -rf squashfs-root
           [ -z "$bundled" ] || { echo "::error::The AppImage bundles graphics libraries: $bundled"; exit 1; }
           ls -la

@@ -1,18 +1,20 @@
 // The app's state: where you are, settings, favorites and downloads (saved in one file), toasts.
 
 import { useSyncExternalStore } from "react";
-import { type AiHardware, native } from "./native";
+import { type AiHardware, native, type SwitchStatus } from "./native";
 import { type Mark, merge, type Shared } from "./merge";
 import type { MinRes, Range, Ratio, Sort, Wallpaper } from "./wallhaven";
 
 export type Tab = "home" | "forYou" | "browse" | "favorites" | "downloads" | "settings";
 export type Route = { kind: "wallpaper"; w: Wallpaper } | { kind: "browse"; title: string; q?: string; sort?: Sort; range?: Range };
-export interface Settings { ratio: Ratio; min: MinRes; dir: string | null; cardSize: number; interests: string[] | null; aiHardware: AiHardware }
+export interface Settings { ratio: Ratio; min: MinRes; dir: string | null; cardSize: number; interests: string[] | null; aiHardware: AiHardware; autoSwitch: AutoSwitch; closeToTray: boolean }
+export type Unit = "minutes" | "hours" | "days" | "weeks";
+export interface AutoSwitch { on: boolean; n: number; unit: Unit }
 export interface Download { w: Wallpaper; path: string; at: number }
 interface Toast { id: number; text: string; tone: "info" | "success" | "error"; action?: { label: string; run: () => void } }
 export interface MenuAt { x: number; y: number; w: Wallpaper }
 
-const DEFAULTS: Settings = { ratio: "16x9", min: "4K", dir: null, cardSize: 320, interests: null, aiHardware: "auto" };
+const DEFAULTS: Settings = { ratio: "16x9", min: "4K", dir: null, cardSize: 320, interests: null, aiHardware: "auto", autoSwitch: { on: false, n: 1, unit: "days" }, closeToTray: true };
 
 /** What's saved about a wallpaper: enough to draw its card without asking Wallhaven again. */
 const slim = ({ tags: _t, uploader: _u, ...w }: Wallpaper): Wallpaper => w;
@@ -35,6 +37,8 @@ class Store {
   choosing = false;
   /** The wallpaper on the desktop now (set from the app). */
   current: string | null = null;
+  /** Changing by itself: when next, and what went wrong. */
+  switching: SwitchStatus | null = null;
   /** Downloads under way: how far, 0 to 1 (null: size unknown yet). */
   busy = new Map<string, number | null>();
   toasts: Toast[] = [];
@@ -67,6 +71,7 @@ class Store {
       // Never overwrite a file that couldn't be read.
       this.toast(`Your saved settings and favorites couldn't be read, so changes won't be saved this time. (${message(e)})`, "error");
     }
+    await native.switchStatus().then((s) => this.switched(s)).catch(() => {});
     // Files deleted outside the app drop off the list.
     const there = await native.filesExist(this.downloads.map((d) => d.path)).catch(() => null);
     if (there) this.downloads = this.downloads.filter((_, i) => there[i]);
@@ -76,11 +81,18 @@ class Store {
     this.notify();
     if (!this.#loaded) return;
     clearTimeout(this.#saving);
-    this.#saving = window.setTimeout(() => {
-      const { settings, marks, interestsAt, downloads, current } = this;
-      native.stateSave(JSON.stringify({ settings, marks, interestsAt, downloads, current })).catch((e) => this.toast(`Couldn't save: ${message(e)}`, "error"));
-    }, 150);
+    this.#saving = window.setTimeout(() => void this.flush(), 150);
   }
+  /** Saves right now. */
+  async flush() {
+    clearTimeout(this.#saving);
+    if (!this.#loaded) return;
+    const { settings, marks, interestsAt, downloads, current } = this;
+    try { await native.stateSave(JSON.stringify({ settings, marks, interestsAt, downloads, current })); }
+    catch (e) { this.toast(`Couldn't save: ${message(e)}`, "error"); }
+  }
+  /** The desktop's wallpaper changed, or when it will. */
+  switched(s: SwitchStatus) { this.switching = s; if (s.current) this.current = s.current; this.notify(); }
 
   // Getting around
   stack = (tab: Tab = this.tab) => this.stacks[tab] ?? [];
@@ -157,7 +169,7 @@ class Store {
   async apply(w: Wallpaper) {
     if (this.busy.has(w.id)) return;
     try {
-      await native.setWallpaper(await this.#fetch(w));
+      await native.setWallpaper(w.id, await this.#fetch(w));
       this.current = w.id;
       this.save();
       this.toast("Wallpaper set", "success");

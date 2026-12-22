@@ -4,7 +4,9 @@
 pub mod ai;
 pub mod update;
 mod secure;
+mod switch;
 mod sync;
+mod tray;
 mod wallhaven;
 mod wallpaper;
 
@@ -12,6 +14,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 use wallhaven::Wallhaven;
 
@@ -37,6 +40,7 @@ async fn api_get(client: State<'_, Wallhaven>, path: String, query: Vec<(String,
 /// Saves the full-size file and returns where it is. Progress goes out as "download" events.
 #[tauri::command]
 async fn download(app: AppHandle, client: State<'_, Wallhaven>, id: String, url: String, dir: Option<String>) -> Res<String> {
+    let _busy = switch::Busy::new();
     let dir = download_dir(&app, dir)?;
     let path = client
         .download(&url, &dir, |got, total| {
@@ -47,12 +51,51 @@ async fn download(app: AppHandle, client: State<'_, Wallhaven>, id: String, url:
 }
 
 #[tauri::command]
-async fn set_wallpaper(path: String) -> Res<()> {
+async fn set_wallpaper(app: AppHandle, id: String, path: String) -> Res<()> {
     let path = PathBuf::from(path);
     if !path.is_file() {
         return Err("That file isn't there any more. Download it again.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || wallpaper::set(&path)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || wallpaper::set(&path)).await.map_err(|e| e.to_string())??;
+    app.state::<switch::Switcher>().set(&id);
+    switch::tell(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn switch_status(s: State<'_, switch::Switcher>) -> switch::Status {
+    s.status()
+}
+#[tauri::command]
+async fn switch_now(app: AppHandle) -> Res<bool> {
+    switch::change(&app).await
+}
+
+/// Starting with the PC (in the tray), as the system has it: it can be turned off there too.
+#[tauri::command]
+fn startup_get(app: AppHandle) -> Res<bool> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn startup_set(app: AppHandle, on: bool) -> Res<()> {
+    let a = app.autolaunch();
+    if on { a.enable() } else { a.disable() }.map_err(|e| format!("Couldn't change that: {e}"))
+}
+
+/// On from the first start, once. After that it's yours to change.
+fn startup_default(app: &AppHandle, data: &Path) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let (a, asked) = (app.autolaunch(), data.join("startup-set"));
+    if !asked.exists() {
+        if a.enable().is_ok() {
+            let _ = std::fs::write(&asked, "");
+        }
+    } else if cfg!(target_os = "linux") && a.is_enabled().unwrap_or(false) {
+        // The AppImage may have been moved.
+        let _ = a.enable();
+    }
 }
 
 /// Moves a downloaded wallpaper to the trash. Already gone counts as done.
@@ -228,6 +271,7 @@ fn state_load(app: AppHandle) -> Res<Option<String>> {
 /// Written next to the old file and swapped in, so a crash can't leave half a file.
 #[tauri::command]
 fn state_save(app: AppHandle, data: String) -> Res<()> {
+    app.state::<switch::Switcher>().saved(&data);
     let file = state_file(&app)?;
     let tmp = file.with_extension("json.tmp");
     std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
@@ -237,15 +281,17 @@ fn state_save(app: AppHandle, data: String) -> Res<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == tray::FLAG) {
+                tray::open(app);
             }
         }))
+        .plugin(tauri_plugin_autostart::Builder::new().args([tray::FLAG]).app_name("WallReco").build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Wallhaven::new())
+        .manage(tray::Closing::default())
+        .on_window_event(tray::on_window)
         .setup(|app| {
             let resources = app.path().resource_dir()?.join("ai");
             let data = app.path().app_data_dir()?;
@@ -255,13 +301,21 @@ pub fn run() {
             for old in ["embeddings-bge-small-v1.bin", "pictures-tinyclip-v1.bin"] {
                 let _ = std::fs::remove_file(data.join(old));
             }
+            startup_default(app.handle(), &data);
             app.manage(sync::Sync::new(&data));
+            app.manage(switch::Switcher::new(&data));
             app.manage(Arc::new(ai::Engine::new(ai::Paths { resources, data })));
+            tray::setup(app.handle());
+            if !std::env::args().any(|a| a == tray::FLAG) {
+                tray::window(app.handle())?;
+            }
+            switch::watch(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             api_get, download, delete_file, set_wallpaper, default_dir, files_exist, open_folder, state_load, state_save,
-            update_check, update_install, sync_who, sync_start, sync_finish, sync_pull, sync_push, sync_out, ai_look, ai_available, ai_set_hardware, ai_start
+            update_check, update_install, sync_who, sync_start, sync_finish, sync_pull, sync_push, sync_out, ai_look, ai_available, ai_set_hardware, ai_start,
+            switch_status, switch_now, startup_get, startup_set, tray::closed
         ])
         .run(tauri::generate_context!())
         .expect("WallReco couldn't start");

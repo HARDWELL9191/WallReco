@@ -106,7 +106,8 @@ export function Wall({ categories, shade, q, kinds, color: color0, sort: sort0 =
   if (was !== what) { setWas(what); setSort(sort0); setRange(range0); setColor(color0); }
   const query: Query = { q, kinds, shade, sort, range, ratio, min, color };
   const sorts = sort0 === "relevance" ? [{ value: "relevance" as Sort, label: "Best match", icon: "search" }, ...SORTS] : SORTS;
-  const current = sorts.find((x) => x.value === sort)!;
+  // Clearing a search takes "Best match" away while it's still picked: this render runs once more with the new one.
+  const current = sorts.find((x) => x.value === sort) ?? sorts[0];
   const shape = RATIOS.find((r) => r.value === ratio)!;
   const changed = color !== color0 || ratio !== "16x9" || min !== "4K";
 

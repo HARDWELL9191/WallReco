@@ -1,0 +1,139 @@
+//! The icon by the clock, and what closing the window does: by default WallReco stays there. It does
+//! that as a fresh, small copy of itself without a window, so the web page, the AI and their memory
+//! are really gone, not just hidden.
+
+use crate::switch::{self, Switcher, BUSY};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder, WindowEvent};
+
+pub const FLAG: &str = "--tray";
+
+#[derive(Default)]
+pub struct Closing {
+    /// Goes up each time the window's opened: a close that was still finishing up stops.
+    opened: AtomicU64,
+    /// The window has saved everything.
+    saved: AtomicBool,
+    /// This desktop has a tray at all.
+    tray: AtomicBool,
+    /// One window, however often the icon is clicked while it opens.
+    opening: Mutex<()>,
+}
+
+pub fn window(app: &AppHandle) -> tauri::Result<()> {
+    WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.build().map(|_| ())
+}
+
+pub fn open(app: &AppHandle) {
+    app.state::<Closing>().opened.fetch_add(1, SeqCst);
+    // Off the event loop: Windows can't make a web view from inside one of its own events.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let closing = app.state::<Closing>();
+        let _one = closing.opening.lock();
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        } else if let Err(e) = window(&app) {
+            eprintln!("Couldn't open the window: {e}");
+        }
+    });
+}
+
+pub fn setup(app: &AppHandle) {
+    let build = || -> tauri::Result<()> {
+        let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+        let menu = Menu::with_items(app, &[&item("open", "Open WallReco")?, &item("next", "Next wallpaper")?, &PredefinedMenuItem::separator(app)?, &item("quit", "Quit")?])?;
+        let mut tray = TrayIconBuilder::with_id("main").tooltip("WallReco").menu(&menu).show_menu_on_left_click(false);
+        if let Some(icon) = app.default_window_icon() {
+            tray = tray.icon(icon.clone());
+        }
+        tray.on_menu_event(|app, e| match e.id.as_ref() {
+            "open" => open(app),
+            "next" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = switch::change(&app).await;
+                });
+            }
+            "quit" => close(app, false),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                open(tray.app_handle());
+            }
+        })
+        .build(app)
+        .map(|_| ())
+    };
+    // On Linux the tray's library panics when it isn't there: then closing just closes.
+    let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(build)).is_ok_and(|r| r.is_ok());
+    app.state::<Closing>().tray.store(ok, SeqCst);
+}
+
+pub fn on_window(window: &tauri::Window, event: &WindowEvent) {
+    if let WindowEvent::CloseRequested { api, .. } = event {
+        api.prevent_close();
+        let app = window.app_handle();
+        close(app, app.state::<Switcher>().to_tray() && app.state::<Closing>().tray.load(SeqCst));
+    }
+}
+
+#[tauri::command]
+pub fn closed(state: tauri::State<'_, Closing>) {
+    state.saved.store(true, SeqCst);
+}
+
+/// The window goes at once; its last changes and running downloads get to finish first.
+fn close(app: &AppHandle, to_tray: bool) {
+    let state = app.state::<Closing>();
+    let mine = state.opened.load(SeqCst);
+    let window = app.get_webview_window("main");
+    state.saved.store(window.is_none(), SeqCst);
+    if let Some(w) = &window {
+        let _ = w.hide();
+        let _ = app.emit("closing", ());
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<Closing>();
+        let start = Instant::now();
+        loop {
+            // Opened again in the meantime.
+            if state.opened.load(SeqCst) != mine {
+                return;
+            }
+            let waited = start.elapsed().as_secs();
+            if (state.saved.load(SeqCst) || waited > 8) && (BUSY.load(SeqCst) == 0 || waited > 600) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let last = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if to_tray {
+                relaunch(&last);
+            }
+            last.exit(0);
+        });
+    });
+}
+
+fn relaunch(app: &AppHandle) {
+    let Some(exe) = std::env::var_os("APPIMAGE").map(Into::into).or_else(|| std::env::current_exe().ok()) else { return };
+    // The new copy mustn't find this one and hand over to it.
+    tauri_plugin_single_instance::destroy(app);
+    let mut c = std::process::Command::new(exe);
+    c.arg(FLAG);
+    #[cfg(not(windows))]
+    crate::wallpaper::clean(&mut c);
+    if let Err(e) = c.spawn() {
+        eprintln!("Couldn't stay in the tray: {e}");
+    }
+}

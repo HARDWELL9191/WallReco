@@ -153,27 +153,97 @@ function CardMenu() {
 }
 
 /** The wallpaper as it would look on the desktop: the whole screen, nothing on top but a small bar. */
+/** The picture on the page, if it's in view: where full screen grows out of and shrinks back into. */
+const stageRect = () => [...document.querySelectorAll(".stage")].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0);
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Switches the window's full screen and waits until the page has its new size (or that takes too long). */
+const fullscreen = (on: boolean) => new Promise<void>((done) => {
+  const go = () => { clearTimeout(t); window.removeEventListener("resize", go); requestAnimationFrame(() => done()); };
+  const t = setTimeout(go, 180);
+  window.addEventListener("resize", go);
+  void native.fullscreen(on).catch(go);
+});
+
 function Viewer() {
   const s = useStore();
   const w = s.viewer!;
   const [loaded, setLoaded] = useState(false);
-  const close = () => { store.viewer = null; store.notify(); };
+  const back = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null);
+  const closing = useRef(false);
+  // The pointer and the buttons go away when the mouse rests.
+  const [idle, setIdle] = useState(false);
   useEffect(() => {
-    void native.fullscreen(true).catch(() => {});
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
-    window.addEventListener("keydown", esc, true);
-    return () => { window.removeEventListener("keydown", esc, true); void native.fullscreen(false).catch(() => {}); };
+    let t = 0;
+    const moved = () => { clearTimeout(t); setIdle(false); t = window.setTimeout(() => setIdle(true), 2200); };
+    moved();
+    window.addEventListener("pointermove", moved);
+    window.addEventListener("keydown", moved);
+    return () => { clearTimeout(t); window.removeEventListener("pointermove", moved); window.removeEventListener("keydown", moved); };
   }, []);
+
+  // With two screens, Windows can leave a frozen copy of the pointer on a full-screen picture, which
+  // never draws again by itself. A second of new frames (too faint to see) has it cleared.
+  const redraw = useRef<HTMLDivElement>(null);
+  const nudge = () => { redraw.current?.animate([{ opacity: 0.004 }, { opacity: 0.012 }, { opacity: 0.004 }], { duration: 250, iterations: 4 }); };
+  useEffect(() => {
+    const root = document.documentElement;
+    root.addEventListener("pointerleave", nudge);
+    window.addEventListener("blur", nudge);
+    return () => { root.removeEventListener("pointerleave", nudge); window.removeEventListener("blur", nudge); };
+  }, []);
+
+  /** The frame moved and shrunk to lie exactly over `r`. */
+  const over = (r: DOMRect) => {
+    const f = frame.current!, k = r.width / f.offsetWidth;
+    return { transform: `translate(${r.left + r.width / 2 - innerWidth / 2}px, ${r.top + r.height / 2 - innerHeight / 2}px) scale(${k})`, borderRadius: `${24 / k}px` };
+  };
+  const FULL = { transform: "none", borderRadius: "0px" };
+  const ease = { easing: "cubic-bezier(0.22, 0.9, 0.24, 1)", fill: "both" as const };
+
+  const close = async () => {
+    if (closing.current) return;
+    closing.current = true;
+    bar.current?.animate([{ opacity: 0 }], { duration: 120, fill: "both" });
+    await fullscreen(false);
+    const r = stageRect();
+    if (frame.current && !still()) {
+      back.current?.animate([{ opacity: 0 }], { duration: 280, fill: "both" });
+      await frame.current.animate(r ? [FULL, over(r)] : [{ opacity: 1 }, { opacity: 0 }], { duration: 300, ...ease }).finished.catch(() => {});
+    }
+    store.viewer = null;
+    store.notify();
+  };
+  useLayoutEffect(() => {
+    const r = stageRect();
+    // Lies over the picture on the page first, then grows from there.
+    const wait = r && !still() ? [frame.current!.animate([over(r), over(r)], { duration: 1, fill: "both" }), back.current!.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 1, fill: "both" })] : [];
+    void fullscreen(true).then(() => {
+      setTimeout(nudge, 500);
+      if (!r || !wait.length || !frame.current) return;
+      frame.current.animate([over(r), FULL], { duration: 420, ...ease });
+      back.current!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, fill: "both" });
+      wait.forEach((a) => a.cancel());
+    });
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); void close(); } };
+    window.addEventListener("keydown", esc, true);
+    return () => { window.removeEventListener("keydown", esc, true); if (!closing.current) void native.fullscreen(false).catch(() => {}); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = s.busy.get(w.id);
+  const ratio = w.dimension_x / w.dimension_y;
   return (
-    <div className="viewer" onClick={close}>
-      <img className="viewer-thumb" src={w.thumbs.original} alt="" />
-      <img className={`viewer-full ${loaded ? "loaded" : ""}`} src={w.path} alt="" onLoad={() => setLoaded(true)} />
+    <div className={`viewer ${idle ? "idle" : ""}`} onClick={() => void close()}>
+      <div className="viewer-back" ref={back} />
+      <div className="viewer-frame" ref={frame} style={{ width: `min(100vw, ${100 * ratio}vh)`, aspectRatio: ratio }}>
+        <img src={w.thumbs.original} alt="" />
+        <img className={`viewer-full ${loaded ? "loaded" : ""}`} src={w.path} alt="" onLoad={() => setLoaded(true)} />
+      </div>
       {!loaded && <span className="viewer-wait"><span className="spinner" /></span>}
-      <div className="viewer-bar lg" onClick={(e) => e.stopPropagation()}>
+      <div className="viewer-redraw" ref={redraw} />
+      <div className="viewer-bar lg" ref={bar} onClick={(e) => e.stopPropagation()}>
         <button className="glass-button prominent" disabled={busy !== undefined} onClick={() => void s.apply(w)}>{busy !== undefined ? <Progress value={busy} size={16} /> : <Icon name="desktop" size={17} />} Set as wallpaper</button>
         <button className="glass-button icon-only" onClick={() => s.toggleFavorite(w)} aria-label="Favorite" title="Favorite"><Icon name={s.isFavorite(w.id) ? "heartFill" : "heart"} size={18} /></button>
-        <button className="glass-button icon-only" onClick={close} aria-label="Close" title="Close (Esc)"><Icon name="x" size={17} /></button>
+        <button className="glass-button icon-only" onClick={() => void close()} aria-label="Close" title="Close (Esc)"><Icon name="x" size={17} /></button>
       </div>
     </div>
   );

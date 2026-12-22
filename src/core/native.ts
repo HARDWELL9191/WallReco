@@ -8,6 +8,9 @@ import type { Look } from "./rank";
 
 export type AiHardware = "auto" | "npu" | "gpu" | "cpu";
 
+/** `current`: the wallpaper on the desktop. `next_at`: when it changes by itself (null: that's off). */
+export interface SwitchStatus { current: string | null; next_at: number | null; error: string | null }
+
 export interface Native {
   get(path: string, query: [string, string][], background: boolean): Promise<any>;
   aiLook(items: [id: string, preview: string][]): Promise<Record<string, Look>>;
@@ -21,7 +24,13 @@ export interface Native {
   aiSetHardware(h: AiHardware): Promise<void>;
   aiStart(): Promise<{ backend: string; detail: string }>;
   download(id: string, url: string, dir: string | null): Promise<string>;
-  setWallpaper(path: string): Promise<void>;
+  setWallpaper(id: string, path: string): Promise<void>;
+  switchStatus(): Promise<SwitchStatus>;
+  /** False: no other favorite to change to. */
+  switchNow(): Promise<boolean>;
+  startupGet(): Promise<boolean>;
+  startupSet(on: boolean): Promise<void>;
+  closed(): Promise<void>;
   deleteFile(path: string): Promise<void>;
   defaultDir(): Promise<string>;
   filesExist(paths: string[]): Promise<boolean[]>;
@@ -49,7 +58,12 @@ export const native: Native = {
   aiStart: () => invoke("ai_start"),
   download: (id, url, dir) => invoke("download", { id, url, dir }),
   deleteFile: (path) => invoke("delete_file", { path }),
-  setWallpaper: (path) => invoke("set_wallpaper", { path }),
+  setWallpaper: (id, path) => invoke("set_wallpaper", { id, path }),
+  switchStatus: () => invoke("switch_status"),
+  switchNow: () => invoke("switch_now"),
+  startupGet: () => invoke("startup_get"),
+  startupSet: (on) => invoke("startup_set", { on }),
+  closed: () => invoke("closed"),
   defaultDir: () => invoke("default_dir"),
   filesExist: (paths) => invoke("files_exist", { paths }),
   openFolder: (dir) => invoke("open_folder", { dir }),

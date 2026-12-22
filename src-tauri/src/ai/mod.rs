@@ -103,7 +103,8 @@ pub struct Engine {
     hardware: Mutex<Hardware>,
     model: Mutex<Option<Result<Loaded, String>>>,
     status: Mutex<Status>,
-    store: Mutex<VectorStore>,
+    /// Read the first time it's needed (in the tray, never).
+    store: OnceLock<Mutex<VectorStore>>,
 }
 
 impl Engine {
@@ -111,7 +112,6 @@ impl Engine {
         // Absolute folders: ONNX Runtime reads a relative plugin path from its own folder.
         let absolute = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
         let paths = Paths { resources: absolute(paths.resources), data: absolute(paths.data) };
-        let store = VectorStore::open(paths.data.join(STORE_FILE));
         let ready = paths.resources.join("model.onnx").exists();
         Self {
             status: Mutex::new(Status {
@@ -122,8 +122,12 @@ impl Engine {
             runtime: OnceLock::new(),
             hardware: Mutex::new(Hardware::Auto),
             model: Mutex::new(None),
-            store: Mutex::new(store),
+            store: OnceLock::new(),
         }
+    }
+
+    fn store(&self) -> &Mutex<VectorStore> {
+        self.store.get_or_init(|| Mutex::new(VectorStore::open(self.paths.data.join(STORE_FILE))))
     }
 
     pub fn status(&self) -> Status {
@@ -195,7 +199,7 @@ impl Engine {
 
     /// Wallpapers seen before: 512 numbers of what's in them, then how black, how white and how bright they are.
     pub fn known(&self, ids: &[i64]) -> HashMap<i64, Vec<f32>> {
-        let store = self.store.lock().unwrap();
+        let store = self.store().lock().unwrap();
         ids.iter().filter_map(|id| store.get(*id).map(|v| (*id, v.to_vec()))).collect()
     }
 
@@ -216,7 +220,7 @@ impl Engine {
             v.extend(shade);
             fresh.push((id, v));
         }
-        self.store.lock().unwrap().append(&fresh);
+        self.store().lock().unwrap().append(&fresh);
         Ok(fresh.into_iter().collect())
     }
 

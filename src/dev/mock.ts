@@ -68,7 +68,14 @@ export const mock: Native = {
   async aiSetHardware() {}, async aiStart() { await wait(300); return { backend: "gpu", detail: "GPU: AMD Radeon (WebGPU over Vulkan)" }; },
   async download(id) { await wait(500); const p = `/home/tim/Pictures/WallReco/wallhaven-${id}.jpg`; files.add(p); return p; },
   async deleteFile(p) { files.delete(p); },
-  async setWallpaper() { await wait(100); },
+  async setWallpaper(id) { await wait(100); sessionStorage.setItem("current", id); },
+  async switchStatus() {
+    const a = JSON.parse(localStorage.getItem("wallreco") ?? "{}").settings?.autoSwitch, ms = { minutes: 6e4, hours: 36e5, days: 864e5, weeks: 6048e5 }[(a?.unit ?? "days") as "days"];
+    return { current: sessionStorage.getItem("current"), next_at: a?.on ? Date.now() + a.n * ms : null, error: null };
+  },
+  async switchNow() { await wait(300); return true; },
+  async startupGet() { return sessionStorage.getItem("startup") !== "off"; },
+  async startupSet(on) { sessionStorage.setItem("startup", on ? "on" : "off"); }, async closed() {},
   async defaultDir() { return "/home/tim/Pictures/WallReco"; },
   async filesExist(p) { return p.map((x) => files.has(x)); },
   async openFolder() {}, async pickFolder() { return "/home/tim/Walls"; }, async openUrl() {}, async fullscreen() {},

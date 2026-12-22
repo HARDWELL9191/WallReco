@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "WallReco", "width": 1360, "height": 880, "minWidth": 960, "minHeight": 600, "center": true }
+      { "label": "main", "create": false, "title": "WallReco", "width": 1360, "height": 880, "minWidth": 960, "minHeight": 600, "center": true }
     ],
     "security": {
       "csp": {
