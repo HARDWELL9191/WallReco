@@ -636,3 +636,14 @@ body, .interests { background: #000; background-image: none; }
 .stage:is(:hover, :focus-visible) .stage-hint { opacity: 1; transform: none; }
 .stage:active { transform: scale(0.985); transition-duration: 0.12s; }
 @media (prefers-reduced-motion: reduce) { .stage, .stage img, .stage-hint { transition: none; } .stage:is(:hover, :focus-visible) img, .stage:active { transform: none; } }
+
+/* The tabs: held, one lifts off the sidebar and follows the pointer; the rest spring out of its way. */
+.nav-tabs { display: flex; flex-direction: column; gap: inherit; }
+.nav-tabs .nav-item { position: relative; touch-action: none; user-select: none; }
+.nav-tabs.dragging { cursor: grabbing; }
+.nav-tabs.dragging .nav-item { cursor: grabbing; transition: transform 0.42s cubic-bezier(0.3, 1.32, 0.5, 1); }
+.nav-tabs.dragging .nav-item:not(.lifted, .on) { background-color: transparent; }
+.nav-tabs .nav-item.lifted { z-index: 2; background-color: #3a3a3e; box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55), inset 0 0 0 0.5px rgba(255, 255, 255, 0.16); transition: transform 0.09s ease-out, background-color 0.2s, box-shadow 0.2s; }
+.nav-tabs.settling .nav-item.lifted { box-shadow: none; transition: transform 0.36s cubic-bezier(0.3, 1.32, 0.5, 1), box-shadow 0.3s, background-color 0.3s; }
+.nav-tabs.settling .nav-item.lifted:not(.on) { background-color: transparent; }
+@media (prefers-reduced-motion: reduce) { .nav-tabs .nav-item, .nav-tabs .nav-item.lifted { transition: none !important; } }

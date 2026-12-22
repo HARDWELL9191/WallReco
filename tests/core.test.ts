@@ -1,3 +1,4 @@
+import { moved, ordered } from "../src/core/tabs.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CATEGORIES, combine } from "../src/core/categories.ts";
@@ -75,4 +76,11 @@ test("OLED, Dark and Light", () => {
   assert.ok(shaded(night, ["oled", "dark"]) && shaded(black, ["oled", "dark"]) && !shaded(pink, ["oled", "dark"]));
   assert.deepEqual(combine(["anime", "dark"]), { q: undefined, kinds: ["anime"], color: undefined, shade: ["dark"] });
   assert.deepEqual(combine(["anime", "dark", "oled"]), { q: undefined, kinds: ["anime"], color: undefined, shade: ["dark", "oled"] });
+});
+
+test("the sidebar's order", () => {
+  assert.deepEqual(ordered(null), ["home", "forYou", "browse", "favorites", "notForMe", "downloads"]);
+  assert.deepEqual(ordered(["downloads", "home", "gone", "home"]), ["downloads", "home", "forYou", "browse", "favorites", "notForMe"]);
+  assert.deepEqual(moved(["a", "b", "c", "d"], 0, 2), ["b", "c", "a", "d"]);
+  assert.deepEqual(moved(["a", "b", "c", "d"], 3, 1), ["a", "d", "b", "c"]);
 });

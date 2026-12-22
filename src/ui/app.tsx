@@ -15,6 +15,7 @@ import { HomePage } from "./home";
 import { Icon } from "./icons";
 import { DownloadsPage, FavoritesPage, NotForMePage } from "./library";
 import { SettingsPage } from "./settings";
+import { Tabs } from "./tabs";
 
 export function App() {
   const s = useStore();
@@ -41,23 +42,12 @@ export function App() {
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("mouseup", onMouse); };
   }, []);
 
-  const Nav = ({ tab, name, ic, count }: { tab: Tab; name: string; ic: string; count?: number }) => (
-    <button className={`nav-item ${s.tab === tab ? "on" : ""}`} aria-current={s.tab === tab ? "page" : undefined} onClick={() => s.select(tab)}>
-      <Icon name={ic} size={20} /> <span className="nav-label">{name}</span>{!!count && <span className="nav-count">{count}</span>}
-    </button>
-  );
-
   return (
     <>
       <div className="shell">
         <nav className="sidebar">
           <div className="brand"><img src={icon} alt="" /> WallReco</div>
-          {Nav({ tab: "home", name: "Home", ic: "home" })}
-          {Nav({ tab: "forYou", name: "For You", ic: "wand" })}
-          {Nav({ tab: "browse", name: "Browse", ic: "grid" })}
-          {Nav({ tab: "favorites", name: "Favorites", ic: "heart", count: s.favorites.length })}
-          {Nav({ tab: "downloads", name: "Downloads", ic: "download", count: s.downloads.length })}
-          {Nav({ tab: "notForMe", name: "Not for me", ic: "thumbsDown", count: s.disliked.length })}
+          <Tabs />
           <div className="nav-gap" />
           <div className="nav-bottom">
             {(updater.state === "found" || updater.state === "installing") && (
@@ -66,7 +56,7 @@ export function App() {
                 <span className="nav-label">{updater.state === "installing" ? "Updating" : `Update to ${updater.version}`}</span>
               </button>
             )}
-            {Nav({ tab: "settings", name: "Settings", ic: "settings" })}
+            <button className={`nav-item ${s.tab === "settings" ? "on" : ""}`} aria-current={s.tab === "settings" ? "page" : undefined} onClick={() => s.select("settings")}><Icon name="settings" size={20} /> <span className="nav-label">Settings</span></button>
           </div>
         </nav>
         <main className="content">

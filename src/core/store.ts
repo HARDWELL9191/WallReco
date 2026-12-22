@@ -2,24 +2,25 @@
 
 import { useSyncExternalStore } from "react";
 import { type AiHardware, native, type SwitchStatus } from "./native";
+import type { SideTab } from "./tabs";
 import { type Mark, merge, type Shared } from "./merge";
 import type { MinRes, Range, Ratio, Sort, Wallpaper } from "./wallhaven";
 
 export type Tab = "home" | "forYou" | "browse" | "favorites" | "downloads" | "notForMe" | "settings";
 export type Route = { kind: "wallpaper"; w: Wallpaper } | { kind: "browse"; title: string; q?: string; sort?: Sort; range?: Range };
-export interface Settings { ratio: Ratio; min: MinRes; dir: string | null; cardSize: number; interests: string[] | null; aiHardware: AiHardware; autoSwitch: AutoSwitch; closeToTray: boolean; fullscreenWay: number }
+export interface Settings { ratio: Ratio; min: MinRes; dir: string | null; cardSize: number; interests: string[] | null; aiHardware: AiHardware; autoSwitch: AutoSwitch; closeToTray: boolean; fullscreenWay: number; tabs: SideTab[] | null }
 export type Unit = "minutes" | "hours" | "days" | "weeks";
 export interface AutoSwitch { on: boolean; n: number; unit: Unit }
 export interface Download { w: Wallpaper; path: string; at: number }
 interface Toast { id: number; text: string; tone: "info" | "success" | "error"; action?: { label: string; run: () => void } }
 export interface MenuAt { x: number; y: number; w: Wallpaper }
 
-const DEFAULTS: Settings = { ratio: "16x9", min: "4K", dir: null, cardSize: 320, interests: null, aiHardware: "auto", autoSwitch: { on: false, n: 1, unit: "days" }, closeToTray: true, fullscreenWay: 2 };
+const DEFAULTS: Settings = { ratio: "16x9", min: "4K", dir: null, cardSize: 320, interests: null, aiHardware: "auto", autoSwitch: { on: false, n: 1, unit: "days" }, closeToTray: true, fullscreenWay: 2, tabs: null };
 
 /** What's saved about a wallpaper: enough to draw its card without asking Wallhaven again. */
 const slim = ({ tags: _t, uploader: _u, ...w }: Wallpaper): Wallpaper => w;
 
-class Store {
+export class Store {
   tab: Tab = "home";
   stacks: Record<string, Route[]> = {};
   settings: Settings = { ...DEFAULTS };
