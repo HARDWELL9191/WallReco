@@ -1,4 +1,5 @@
 /* JellyReco's Liquid Glass styles (only what this app uses), then WallReco's own. */
+
 :root {
   --accent: #3d99ff;
   --pink: #fa739e;
@@ -201,6 +202,7 @@ img { display: block; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .tags { padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; }
  .tags h3 { font-size: 17px; }
+@keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(0.98); } }
 .segmented { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .segmented button { display: inline-flex; gap: 6px; align-items: center; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--glass); font-size: 12.5px; font-weight: 600; }
@@ -297,20 +299,17 @@ input[type="color"] { width: 44px; height: 30px; border: 0; background: none; pa
 .toggle-text small { font-size: 12px; }
 .activity { display: flex; flex-direction: column; }
 .path { padding: 6px 10px; border-radius: 8px; background: var(--press); font-size: 12.5px; flex: 1; overflow: hidden; text-overflow: ellipsis; }
-  --pc: rgba(255, 255, 255, 0.96); --text: #f5f5f7; --muted: rgba(235, 235, 245, 0.62); --press: rgba(255, 255, 255, 0.12); --line: rgba(255, 255, 255, 0.14);
-  --vg-fill: rgba(28, 28, 32, 0.34); --vg-fill-strong: rgba(24, 24, 28, 0.62); }
-:not(.pd-volume) > .lg-slider:not(.mini-player .lg-slider)::-webkit-slider-thumb { transform: scale(1); }
 .lg-slider::-webkit-slider-runnable-track { height: var(--track); border-radius: 999px; transition: height 0.15s;
   background: linear-gradient(90deg, var(--slider-fill) var(--fill, 0%), var(--slider-rest) var(--fill, 0%)); }
 .lg-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: calc((var(--track) - 14px) / 2); border-radius: 50%; background: #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(0, 0, 0, 0.08); transform: scale(0); transition: transform 0.15s; }
 .lg-slider:hover::-webkit-slider-thumb, .lg-slider:active::-webkit-slider-thumb, .lg-slider:focus-visible::-webkit-slider-thumb { transform: scale(1); }
+@keyframes flash { 0% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); } 18% { opacity: 1; transform: translate(-50%, -50%) scale(1.02); } 30% { transform: translate(-50%, -50%) scale(1); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(0.96); } }
 @keyframes popover { from { opacity: 0; transform: scale(0.92) translateY(8px); } to { opacity: 1; transform: none; } }
 .track { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border: 0; border-radius: 14px; background: none; text-align: left; color: inherit; }
 .track:hover { background: rgba(255, 255, 255, 0.12); }
 .track.on { background: none; }
 .track.on:hover { background: rgba(255, 255, 255, 0.12); }
-.content:has(.mini-player) .scroll { padding-bottom: 90px; }
 :root {
   --lg-fill: rgba(255, 255, 255, 0.075);
   --lg-fill-hover: rgba(255, 255, 255, 0.13);
@@ -489,6 +488,7 @@ html.platform-linux body, html.platform-linux h1, html.platform-linux h2, html.p
 .shelf-thumb:active { cursor: grabbing; background-color: color-mix(in srgb, var(--text) 66%, transparent); }
 .card-badges { position: absolute; top: 6px; left: 6px; display: flex; align-items: center; gap: 4px; pointer-events: none; } 
 .card-status { width: 24px; height: 24px; }
+@keyframes bubble-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* ===================== WallReco ===================== */
 .wall-card .card-open { display: block; width: 100%; padding: 0; border: 0; background: none; border-radius: 14px; }
@@ -557,3 +557,7 @@ html.platform-linux body, html.platform-linux h1, html.platform-linux h2, html.p
 .toasts { z-index: 600; }
 .toggle-row .toggle-text small { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .viewer-bar { animation: none; } .cat-tile, .card .cover { transition: none !important; } }
+/* The middle of a card opens it; "Set as wallpaper" sits in the corner, so it's never hit by accident. */
+.wall-card .card-play { left: 6px; top: auto; bottom: 6px; width: 36px; height: 36px; transform: none; }
+.wall-card .card-cover:hover .card-play { transform: none; }
+.nav-wrap { display: grid; }

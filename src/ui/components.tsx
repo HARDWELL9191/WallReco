@@ -71,7 +71,7 @@ export function WallCard({ w, width }: { w: Wallpaper; width?: number }) {
           <Icon name={s.isFavorite(w.id) ? "heartFill" : "heart"} size={14} />
         </button>
         <button className={`card-play ${busy !== undefined ? "busy" : ""}`} onClick={() => void s.apply(w)} aria-label="Set as wallpaper" title="Set as wallpaper">
-          {busy !== undefined ? <Progress value={busy} size={24} /> : <Icon name="desktop" size={21} />}
+          {busy !== undefined ? <Progress value={busy} size={24} /> : <Icon name="desktop" size={18} />}
         </button>
         <button className="card-more" onClick={(e) => openMenu(e, w)} aria-label="More" title="More"><Icon name="more" size={18} /></button>
       </div>
