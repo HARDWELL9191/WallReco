@@ -10,6 +10,9 @@ export type AiHardware = "auto" | "npu" | "gpu" | "cpu";
 /** `current`: the wallpaper on the desktop. `next_at`: when it changes by itself (null: that's off). */
 export interface SwitchStatus { current: string | null; next_at: number | null; error: string | null }
 
+/** On the screen, in its own pixels: x, y, width, height, and the monitor's x and y. */
+export type Place = [number, number, number, number, number, number];
+
 export interface Native {
   get(path: string, query: [string, string][], background: boolean): Promise<any>;
   aiLook(items: [id: string, preview: string][]): Promise<Record<string, Look>>;
@@ -36,10 +39,10 @@ export interface Native {
   openFolder(dir: string | null): Promise<void>;
   pickFolder(): Promise<string | null>;
   openUrl(url: string): Promise<void>;
-  /** Going there: where the page was on the screen, in screen pixels. */
-  fullscreen(on: boolean): Promise<[number, number] | null>;
-  /** The page has its normal size and looks right again. */
-  fullscreenDone(): Promise<void>;
+  fullscreen(on: boolean): Promise<void>;
+  /** A still picture of the page over its place on the screen (`at`: that place, if the page isn't there now). Null: not on this system. */
+  curtainUp(at?: Place): Promise<Place | null>;
+  curtainDown(): Promise<void>;
   updateCheck(): Promise<{ version: string } | null>;
   updateInstall(): Promise<void>;
   stateLoad(): Promise<string | null>;
@@ -72,7 +75,8 @@ export const native: Native = {
   pickFolder: () => open({ directory: true, title: "Where wallpapers are saved" }) as Promise<string | null>,
   openUrl: (url) => openUrl(url),
   fullscreen: (on) => invoke("full_screen", { on }),
-  fullscreenDone: () => invoke("full_screen_done"),
+  curtainUp: (at) => invoke("curtain_up", { at: at ?? null }),
+  curtainDown: () => invoke("curtain_down"),
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   stateLoad: () => invoke("state_load"),

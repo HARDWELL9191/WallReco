@@ -4,7 +4,7 @@
 import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import icon from "../assets/icon.png";
-import { native } from "../core/native";
+import { native, type Place } from "../core/native";
 import { type Route, store, type Tab, useStore } from "../core/store";
 import { updater } from "../core/updater";
 import { clearCache } from "../core/wallhaven";
@@ -146,21 +146,7 @@ function CardMenu() {
 }
 
 /** The wallpaper as it would look on the desktop: the whole screen, nothing on top but a small bar. */
-/** The picture on the page, if it's in view: where full screen grows out of and shrinks back into. */
-const stageRect = (id: string) => [...document.querySelectorAll(`.stage[data-id="${id}"]`)].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0);
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** Goes full screen. `ready`: the page has its new size (or that takes too long). `place`: where it was
-    on the screen; that can come after `ready`. */
-function enlarge() {
-  const place = native.fullscreen(true).catch(() => null);
-  const ready = new Promise<void>((done) => {
-    const go = () => { clearTimeout(t); window.removeEventListener("resize", go); requestAnimationFrame(() => done()); };
-    const t = setTimeout(go, 180);
-    window.addEventListener("resize", go);
-  });
-  return { place, ready };
-}
 
 const frames = (n: number) => new Promise<void>((done) => { const next = () => (n-- > 0 ? requestAnimationFrame(next) : done()); next(); });
 
@@ -174,10 +160,38 @@ function spot(id: string) {
   return { rect: new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h), scrolled };
 }
 
+/** What the page looks like now is also what's on the screen: a few frames, and a moment for Windows. */
+const drawn = async () => { await frames(3); await new Promise((r) => setTimeout(r, 50)); await frames(1); };
+
+/** Waits until the page is `width` x `height` again, or isn't any more (or that takes too long). */
+async function resized(width: number, height: number, back: boolean) {
+  const same = () => Math.abs(innerWidth - width) <= 1 && Math.abs(innerHeight - height) <= 1;
+  for (const until = performance.now() + (back ? 900 : 400); same() !== back && performance.now() < until;) await frames(1);
+}
+
+/** Behind the full-screen picture the page stays exactly as and where it was on the screen, with the desktop around it. */
+function pin(place: Place, was: { width: number; height: number }) {
+  const shell = document.querySelector<HTMLElement>(".shell")!, d = devicePixelRatio;
+  shell.classList.toggle("narrow", innerWidth <= 1100);
+  Object.assign(shell.style, { position: "fixed", left: `${(place[0] - place[4]) / d}px`, top: `${(place[1] - place[5]) / d}px`, width: `${was.width}px`, height: `${was.height}px`, background: getComputedStyle(document.body).backgroundColor });
+  shell.style.setProperty("--vh", `${was.height / 100}px`);
+  document.documentElement.classList.add("see-through");
+}
+function unpin() {
+  const shell = document.querySelector<HTMLElement>(".shell");
+  shell?.removeAttribute("style");
+  shell?.classList.remove("narrow");
+  document.documentElement.classList.remove("see-through");
+}
+
 function Viewer() {
   const s = useStore();
   const w = s.viewer!;
+  // The page's own picture is there already: then this one is as well, from the first moment.
+  const [had] = useState(() => !!document.querySelector(`.stage[data-id="${w.id}"] .stage-full.loaded`));
   const [loaded, setLoaded] = useState(false);
+  const [settled, setSettled] = useState(false);
+  const full = useRef<HTMLImageElement>(null);
   const back = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null);
   const closing = useRef(false);
   // The pointer and the buttons go away when the mouse rests.
@@ -191,52 +205,81 @@ function Viewer() {
     return () => { clearTimeout(t); window.removeEventListener("pointermove", moved); window.removeEventListener("keydown", moved); };
   }, []);
 
-  /** The frame moved and shrunk to lie exactly over `r`. */
-  const over = (r: DOMRect) => {
-    const f = frame.current!, k = r.width / f.offsetWidth;
-    return { transform: `translate(${r.left + r.width / 2 - innerWidth / 2}px, ${r.top + r.height / 2 - innerHeight / 2}px) scale(${k})`, borderRadius: `${24 / k}px` };
-  };
-  const FULL = { transform: "none", borderRadius: "0px" };
-  const ease = { easing: "cubic-bezier(0.22, 0.9, 0.24, 1)", fill: "both" as const };
+  // How the page was before full screen: closing goes back to that. `opening` ends when it's fully open.
+  const before = useRef<{ spot: ReturnType<typeof spot>; place: Place | null; width: number; height: number; opening: Promise<void> }>(null!);
 
-  // How the page was before full screen: that's what closing goes back to.
-  const before = useRef<{ width: number; height: number; spot: ReturnType<typeof spot>; place: Promise<[number, number] | null> }>(null!);
+  /** The frame's place when it lies exactly over the picture on the page. */
+  const onPage = () => {
+    const { spot, place } = before.current, r = spot!.rect, k = r.width / frame.current!.offsetWidth;
+    const [x, y] = place ? [(place[0] - place[4]) / devicePixelRatio, (place[1] - place[5]) / devicePixelRatio] : [0, 0];
+    return { transform: `translate(${x + r.left + r.width / 2 - innerWidth / 2}px, ${y + r.top + r.height / 2 - innerHeight / 2}px) scale(${k})`, radius: `${24 / k}px` };
+  };
+  /** Between the page and full screen. The corners go on their own: in one animation with them, the move would wait for the page's thread. */
+  const move = (open: boolean, duration: number) => {
+    const p = onPage(), o = { duration, easing: "cubic-bezier(0.22, 0.9, 0.24, 1)", fill: "both" as const };
+    const go = (from: Keyframe, to: Keyframe) => frame.current!.animate(open ? [from, to] : [to, from], o);
+    go({ borderRadius: p.radius }, { borderRadius: "0px" });
+    return go({ transform: p.transform }, { transform: "none" }).finished.catch(() => {});
+  };
+  const fade = (el: HTMLElement | null, open: boolean, duration: number) => el?.animate([{ opacity: open ? 0 : 1 }, { opacity: open ? 1 : 0 }], { duration, fill: "both" }).finished
+    // Faded in, it's the page's own styles' again (the buttons hide when the mouse rests).
+    .then((a) => { if (open) a.cancel(); }).catch(() => {});
+
+  const open = async (was: Omit<typeof before.current, "opening" | "place">) => {
+    const place = await native.curtainUp().catch(() => null);
+    before.current.place = place;
+    if (place) pin(place, was);
+    await native.fullscreen(true).catch(() => {});
+    // The page has its new size, and the sharp picture is ready to draw, before anything moves.
+    await Promise.all([resized(was.width, was.height, false), Promise.race([full.current?.decode().catch(() => {}), new Promise((r) => setTimeout(r, 400))])]);
+    const el = frame.current;
+    if (!el) return;
+    const quick = still();
+    if (was.spot && !quick) { const p = onPage(); el.style.transform = p.transform; el.style.borderRadius = p.radius; el.style.visibility = "visible"; }
+    await drawn();
+    void native.curtainDown().catch(() => {});
+    el.style.visibility = back.current!.style.visibility = bar.current!.style.visibility = "visible";
+    if (quick) return;
+    void fade(back.current, true, 300);
+    void fade(bar.current, true, 300);
+    if (was.spot) await move(true, 440); else await fade(el, true, 240);
+    el.style.transform = el.style.borderRadius = "";
+  };
 
   const close = async () => {
     if (closing.current) return;
     closing.current = true;
-    const { width, height, spot, place } = before.current;
-    bar.current?.animate([{ opacity: 0 }], { duration: 120, fill: "both" });
-    if (spot && frame.current && !still()) {
-      // Still in full screen: down to exactly where the picture is once the window's back.
-      const [x, y] = ((await place) ?? [0, 0]).map((v) => v / devicePixelRatio), r = spot.rect;
-      await frame.current.animate([FULL, over(new DOMRect(r.left + x, r.top + y, r.width, r.height))], { duration: 340, ...ease }).finished.catch(() => {});
+    const { spot, place, width, height, opening } = before.current;
+    await opening;
+    void fade(bar.current, false, 120);
+    if (!still() && frame.current) {
+      // What's around it comes back while it shrinks. Without a see-through window that's only the page, in the wrong size: then it stays black.
+      if (place) void fade(back.current, false, 300);
+      if (spot) await move(false, 340); else await fade(frame.current, false, 220);
       await frames(1);
     }
-    // From here a still picture of the screen covers the change (on Windows), until the page is done.
-    await native.fullscreen(false).catch(() => null);
-    for (let i = 0; i < 60 && (Math.abs(innerWidth - width) > 1 || Math.abs(innerHeight - height) > 1); i++) await frames(1);
+    if (place) await native.curtainUp(place).catch(() => null);
+    await native.fullscreen(false).catch(() => {});
+    await resized(width, height, true);
     flushSync(() => { store.viewer = null; store.notify(); });
+    unpin();
     spot?.scrolled.forEach(([el, top]) => { el.scrollTop = top; });
-    await frames(2);
-    void native.fullscreenDone().catch(() => {});
+    await drawn();
+    void native.curtainDown().catch(() => {});
   };
   useLayoutEffect(() => {
-    const r = stageRect(w.id);
-    // Lies over the picture on the page first, then grows from there.
-    const wait = r && !still() ? [frame.current!.animate([over(r), over(r)], { duration: 1, fill: "both" }), back.current!.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 1, fill: "both" })] : [];
     const was = { width: innerWidth, height: innerHeight, spot: spot(w.id) };
-    const { place, ready } = enlarge();
-    before.current = { ...was, place };
-    void ready.then(() => {
-      if (!r || !wait.length || !frame.current) return;
-      frame.current.animate([over(r), FULL], { duration: 420, ...ease });
-      back.current!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, fill: "both" });
-      wait.forEach((a) => a.cancel());
-    });
+    // Clicked, not reached with the keyboard: Esc shouldn't come back to an outline around the picture.
+    const at = document.activeElement as HTMLElement | null;
+    if (at && !at.matches(":focus-visible")) at.blur();
+    before.current = { ...was, place: null, opening: Promise.resolve() };
+    before.current.opening = open(was).then(() => setSettled(true));
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); void close(); } };
     window.addEventListener("keydown", esc, true);
-    return () => { window.removeEventListener("keydown", esc, true); if (!closing.current) void native.fullscreen(false).then(() => native.fullscreenDone()).catch(() => {}); };
+    return () => {
+      window.removeEventListener("keydown", esc, true);
+      if (!closing.current) { unpin(); void native.fullscreen(false).then(() => native.curtainDown()).catch(() => {}); }
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = s.busy.get(w.id);
   const ratio = w.dimension_x / w.dimension_y;
@@ -245,9 +288,9 @@ function Viewer() {
       <div className="viewer-back" ref={back} />
       <div className="viewer-frame" ref={frame} style={{ width: `min(100vw, ${100 * ratio}vh)`, aspectRatio: ratio }}>
         <img src={w.thumbs.original} alt="" />
-        <img className={`viewer-full ${loaded ? "loaded" : ""}`} src={w.path} alt="" onLoad={() => setLoaded(true)} />
+        <img ref={full} className={`viewer-full ${had || (loaded && settled) ? "loaded" : ""}`} src={w.path} alt="" onLoad={() => setLoaded(true)} />
       </div>
-      {!loaded && <span className="viewer-wait"><span className="spinner" /></span>}
+      {!loaded && !had && settled && <span className="viewer-wait"><span className="spinner" /></span>}
       <div className="viewer-bar lg" ref={bar} onClick={(e) => e.stopPropagation()}>
         <button className="glass-button prominent" disabled={busy !== undefined} onClick={() => void s.apply(w)}>{busy !== undefined ? <Progress value={busy} size={16} /> : <Icon name="desktop" size={17} />} Set as wallpaper</button>
         <button className="glass-button icon-only" onClick={() => s.toggleFavorite(w)} aria-label="Favorite" title="Favorite"><Icon name={s.isFavorite(w.id) ? "heartFill" : "heart"} size={18} /></button>

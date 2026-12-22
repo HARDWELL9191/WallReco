@@ -43,7 +43,14 @@ pub fn window(app: &AppHandle) -> tauri::Result<()> {
     app.state::<Closing>().page.store(false, SeqCst);
     // Shown once its page is up (page_up). The first start can take the web engine seconds, and a window
     // closed in that time took the whole app with it, or the click got lost.
-    let window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.visible(false).background_color(tauri::window::Color(0, 0, 0, 255)).build()?;
+    let window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.visible(false);
+    // See-through on Windows: the page is black itself, and full screen can fade to the desktop.
+    // (And without the old-style drawing surface under it: in full screen that shows, white, where the window was.)
+    #[cfg(windows)]
+    let window = window.transparent(true).no_redirection_bitmap(true);
+    #[cfg(not(windows))]
+    let window = window.background_color(tauri::window::Color(0, 0, 0, 255));
+    let window = window.build()?;
     crate::recovery::watch(&window);
     // A page that never comes still gets a window, so there's something to see and close.
     let app = app.clone();

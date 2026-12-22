@@ -1,5 +1,5 @@
-// The sidebar's tabs. Hold one and it lifts: drag it up or down, the others make room, and it settles
-// where you let go. With the keyboard: Alt and an arrow.
+// The sidebar's tabs. Drag one up or down (or hold it until it lifts): the others make room, and it
+// settles where you let go. With the keyboard: Alt and an arrow.
 
 import { type PointerEvent as RPointerEvent, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -26,7 +26,7 @@ export function Tabs() {
   const [drag, setDrag] = useState<Drag | null>(null);
   const list = useRef<HTMLDivElement>(null);
   // The press: where it began, and whether it became a drag (then letting go isn't a click).
-  const press = useRef<{ i: number; id: number; x: number; y: number; timer: number; lifted: boolean } | null>(null);
+  const press = useRef<{ i: number; id: number; x: number; y: number; timer: number; lifted: boolean; lift: () => void } | null>(null);
   const noClick = useRef(false);
   const settle = useRef(0);
   const now = useRef(drag);
@@ -37,13 +37,15 @@ export function Tabs() {
     if (e.button !== 0 || drag) return;
     noClick.current = false;
     const el = list.current!, id = e.pointerId;
-    const p = { i, id, x: e.clientX, y: e.clientY, lifted: false, timer: 0 };
-    p.timer = window.setTimeout(() => {
+    const p = { i, id, x: e.clientX, y: e.clientY, lifted: false, timer: 0, lift: () => {} };
+    p.lift = () => {
+      clearTimeout(p.timer);
       const [a, b] = el.children as unknown as HTMLElement[];
       p.lifted = noClick.current = true;
       el.setPointerCapture(id);
       setDrag({ from: i, to: i, dy: 0, step: b.offsetTop - a.offsetTop, settling: false });
-    }, HOLD);
+    };
+    p.timer = window.setTimeout(p.lift, HOLD);
     press.current = p;
     // Let go somewhere else before it lifted: nothing to lift any more.
     window.addEventListener("pointerup", () => { if (!p.lifted) { clearTimeout(p.timer); if (press.current === p) press.current = null; } }, { once: true });
@@ -51,7 +53,12 @@ export function Tabs() {
   const move = (e: RPointerEvent) => {
     const p = press.current;
     if (!p || e.pointerId !== p.id) return;
-    if (!p.lifted) { if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) { clearTimeout(p.timer); press.current = null; } return; }
+    if (!p.lifted) {
+      // A mouse just drags. A finger has to hold first, moving right away could be meant for scrolling.
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) <= (e.pointerType === "touch" ? 10 : 5)) return;
+      if (e.pointerType === "touch") { clearTimeout(p.timer); press.current = null; return; }
+      p.lift();
+    }
     const raw = e.clientY - p.y;
     setDrag((d) => {
       if (!d || d.settling) return d;

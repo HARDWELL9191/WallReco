@@ -1,6 +1,6 @@
-//! Leaving full screen without showing it. Windows makes the window small at once, but the web page
-//! needs up to a quarter second to follow, and until then shows its old, large self cut off. So a
-//! still picture of the screen goes over everything first, and fades away once the page has caught up.
+//! Going in and out of full screen without showing the change itself. Windows moves the window at once,
+//! but the web page needs up to a quarter second to follow, and until then shows its old self in the
+//! wrong size. So a still picture of the page covers its place until the page has caught up.
 
 use std::sync::atomic::{AtomicIsize, Ordering::SeqCst};
 use std::time::Duration;
@@ -21,8 +21,8 @@ fn blend(alpha: u8) -> BLENDFUNCTION {
     BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: 0 }
 }
 
-/// Main thread. The screen as it is now, over itself; clicks go through.
-pub fn close(app: &AppHandle, x: i32, y: i32, width: i32, height: i32) {
+/// Main thread. This part of the screen as it is now, over itself; clicks go through.
+pub fn up(app: &AppHandle, x: i32, y: i32, width: i32, height: i32) {
     drop_now();
     let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
     let shown = unsafe {
@@ -72,14 +72,14 @@ fn drop_now() {
     }
 }
 
-/// The page looks as it should again: fades out.
-pub fn open(app: AppHandle) {
+/// The page looks the same again: gone, softly enough to hide the last differences.
+pub fn down(app: AppHandle) {
     let window = CURTAIN.load(SeqCst);
     if window == 0 {
         return;
     }
     std::thread::spawn(move || {
-        const STEPS: u32 = 12;
+        const STEPS: u32 = 5;
         for i in 1..=STEPS {
             let _ = app.run_on_main_thread(move || {
                 if CURTAIN.load(SeqCst) != window {
@@ -94,7 +94,7 @@ pub fn open(app: AppHandle) {
                     UpdateLayeredWindow(window as _, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null(), 0, &blend(alpha as u8), ULW_ALPHA)
                 };
             });
-            std::thread::sleep(Duration::from_millis(14));
+            std::thread::sleep(Duration::from_millis(12));
         }
     });
 }

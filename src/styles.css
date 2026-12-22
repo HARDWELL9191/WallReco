@@ -501,7 +501,7 @@ html.platform-linux body, html.platform-linux h1, html.platform-linux h2, html.p
 .ring { display: inline-block; border-radius: 50%; background: conic-gradient(currentColor var(--p), rgba(255, 255, 255, 0.25) 0); -webkit-mask: radial-gradient(closest-side, transparent 68%, #000 72%); mask: radial-gradient(closest-side, transparent 68%, #000 72%); }
 .glass-button .spinner.small, .card-play .spinner.small { border-color: rgba(255, 255, 255, 0.3); border-top-color: #fff; }
 
-.hero { position: relative; flex: none; height: clamp(320px, 52vh, 620px); border-radius: 28px; overflow: hidden; background: var(--press); box-shadow: var(--lg-shadow-big); }
+.hero { position: relative; flex: none; height: clamp(320px, calc(52 * var(--vh, 1vh)), 620px); border-radius: 28px; overflow: hidden; background: var(--press); box-shadow: var(--lg-shadow-big); }
 .hero-art { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; }
 .hero-art img, .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .hero-thumb, .stage-thumb { filter: blur(14px); transform: scale(1.06); }
@@ -557,7 +557,7 @@ html.platform-linux body, html.platform-linux h1, html.platform-linux h2, html.p
 .interests-bar .muted { margin-right: 14px; font-weight: 600; white-space: nowrap; }
 
 .back-top { align-self: flex-start; flex: none; }
-.stage { position: relative; display: block; align-self: center; width: auto; max-width: 100%; height: min(64vh, 860px); padding: 0; border: 0; border-radius: 24px; overflow: hidden; cursor: pointer; flex: none; box-shadow: var(--lg-shadow-big); }
+.stage { position: relative; display: block; align-self: center; width: auto; max-width: 100%; height: min(calc(64 * var(--vh, 1vh)), 860px); padding: 0; border: 0; border-radius: 24px; overflow: hidden; cursor: pointer; flex: none; box-shadow: var(--lg-shadow-big); }
 .wall-head { display: flex; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
 .wall-title { margin-right: auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .wall-title h1 { font-size: 28px; font-weight: 750; }
@@ -569,11 +569,11 @@ html.platform-linux body, html.platform-linux h1, html.platform-linux h2, html.p
 .info-row > div { padding-top: 2px; }
 
 .viewer { position: fixed; inset: 0; z-index: 500; cursor: default; }
-.viewer-back { position: absolute; inset: 0; background: #000; }
-.viewer-frame { position: absolute; inset: 0; margin: auto; overflow: hidden; will-change: transform; }
+.viewer-back { position: absolute; inset: 0; background: #000; visibility: hidden; }
+.viewer-frame { position: absolute; inset: 0; margin: auto; overflow: hidden; will-change: transform; visibility: hidden; }
 .viewer-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .viewer-wait { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-.viewer-bar { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; gap: 8px; padding: 8px; border-radius: 999px; background: rgba(28, 28, 32, 0.5); cursor: default; animation: rise 0.25s ease-out; }
+.viewer-bar { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; gap: 8px; padding: 8px; border-radius: 999px; background: rgba(28, 28, 32, 0.5); cursor: default; visibility: hidden; }
 .viewer-bar { transition: opacity 0.3s; }
 .viewer.idle { cursor: none; }
 .viewer.idle .viewer-bar:not(:focus-within, :hover) { opacity: 0; }
@@ -647,3 +647,7 @@ body, .interests { background: #000; background-image: none; }
 .nav-tabs.settling .nav-item.lifted { box-shadow: none; transition: transform 0.36s cubic-bezier(0.3, 1.32, 0.5, 1), box-shadow 0.3s, background-color 0.3s; }
 .nav-tabs.settling .nav-item.lifted:not(.on) { background-color: transparent; }
 @media (prefers-reduced-motion: reduce) { .nav-tabs .nav-item, .nav-tabs .nav-item.lifted { transition: none !important; } }
+
+/* Full screen on Windows: the page stays as it was, and around it is the desktop (see pin in app.tsx). */
+html.see-through, html.see-through body { background: transparent !important; }
+.shell.narrow .detail-columns { grid-template-columns: 1fr; }
