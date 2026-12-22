@@ -37,7 +37,7 @@
     "shortDescription": "4K-and-up wallpapers",
     "longDescription": "Browse, download and set 4K-and-up wallpapers from Wallhaven.",
     "copyright": "Unofficial Wallhaven client",
-    "category": "Graphics",
+    "category": "Graphics and Design",
     "windows": { "nsis": { "installMode": "currentUser", "displayLanguageSelector": false } }
   }
 }
