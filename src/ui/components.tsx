@@ -1,6 +1,7 @@
 // Building blocks from JellyReco (covers, shelves, grids, menus), plus the wallpaper card.
 
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from "react";
+import { reco } from "../core/reco";
 import { store, useStore } from "../core/store";
 import { sizeLabel, type Wallpaper } from "../core/wallhaven";
 import { Icon } from "./icons";
@@ -52,25 +53,49 @@ export function Progress({ value, size = 20 }: { value: number | null; size?: nu
   return <span className="ring" style={{ width: size, height: size, ["--p" as string]: `${value * 100}%` }} />;
 }
 
+/** Works out this wallpaper's match while it's on screen. */
+export function useMatch(w?: Wallpaper) {
+  const s = useStore();
+  const ref = useRef<HTMLDivElement>(null);
+  const taste = `${s.settings.interests?.join()}|${s.favorites.length}|${s.disliked.length}|${s.downloads.length}`;
+  useEffect(() => {
+    if (!w || !ref.current) return;
+    let here = false;
+    const move = (now: boolean) => { if (now !== here) { here = now; if (now) reco.want(w); else reco.leave(w.id); } };
+    const io = new IntersectionObserver((e) => move(e.at(-1)!.isIntersecting), { rootMargin: "80px" });
+    io.observe(ref.current);
+    return () => { io.disconnect(); move(false); };
+  }, [w?.id, taste]); // eslint-disable-line react-hooks/exhaustive-deps
+  return ref;
+}
+
+/** How close it is to what you like (once the AI knows what's in it). */
+export function Match({ w, long }: { w: Wallpaper; long?: boolean }) {
+  const m = reco.matches.get(w.id);
+  return m === undefined ? null : <span className="bubble bubble-match bubble-in" title="How close it is to what you like">{m}%{long && " match"}</span>;
+}
+
 /** Click opens it, the round button puts it on the desktop, right-click opens the menu. */
-export function WallCard({ w, width, match }: { w: Wallpaper; width?: number; match?: number | null }) {
+export function WallCard({ w, width, deletable }: { w: Wallpaper; width?: number; deletable?: boolean }) {
   const s = useStore();
   const busy = s.busy.get(w.id);
+  const ref = useMatch(w);
   const name = `${w.dimension_x} × ${w.dimension_y}`;
   return (
-    <div className="card wall-card" style={{ width, ["--ar" as string]: "16 / 9" }} onContextMenu={(e) => openMenu(e, w)}>
+    <div ref={ref} className="card wall-card" style={{ width, ["--ar" as string]: "16 / 9" }} onContextMenu={(e) => openMenu(e, w)}>
       <div className="card-cover">
         <button className="card-open" onClick={() => s.open(w)} aria-label={`Open ${name}, ${kindName(w.category)}`}>
           <Cover url={w.thumbs.large} width={width ?? "100%"} height={width ? Math.round(width * 9 / 16) : "100%"} radius={14} />
         </button>
         <div className="card-badges">
           <span className="bubble bubble-age">{sizeLabel(w)}</span>
-          {typeof match === "number" && <span className="bubble bubble-match" title="How close it is to what you like">{match}%</span>}
+          <Match w={w} />
           {s.current === w.id && <span className="bubble bubble-current">On desktop</span>}
         </div>
         <button className={`card-status card-heart ${s.isFavorite(w.id) ? "on" : ""}`} onClick={() => s.toggleFavorite(w)} aria-pressed={s.isFavorite(w.id)} aria-label="Favorite" title="Favorite">
           <Icon name={s.isFavorite(w.id) ? "heartFill" : "heart"} size={14} />
         </button>
+        {deletable && <button className="card-status card-delete" onClick={() => void s.remove(w.id)} aria-label="Delete" title="Delete"><Icon name="trash" size={15} /></button>}
         <button className={`card-play ${busy !== undefined ? "busy" : ""}`} onClick={() => void s.apply(w)} aria-label="Set as wallpaper" title="Set as wallpaper">
           {busy !== undefined ? <Progress value={busy} size={24} /> : <Icon name="desktop" size={18} />}
         </button>

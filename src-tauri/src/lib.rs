@@ -53,6 +53,23 @@ async fn set_wallpaper(path: String) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || wallpaper::set(&path)).await.map_err(|e| e.to_string())?
 }
 
+/// Moves a downloaded wallpaper to the trash. Already gone counts as done.
+#[tauri::command]
+async fn delete_file(path: String) -> Res<()> {
+    let path = PathBuf::from(path);
+    // Only files this app saved.
+    if !path.is_absolute() || !path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("wallhaven-")) {
+        return Err("That isn't a wallpaper WallReco saved.".into());
+    }
+    if !path.is_file() {
+        return Ok(());
+    }
+    tauri::async_runtime::spawn_blocking(move || trash::delete(&path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Couldn't move it to the trash: {e}"))
+}
+
 #[tauri::command]
 fn default_dir(app: AppHandle) -> Res<String> {
     Ok(download_dir(&app, None)?.to_string_lossy().into_owned())
@@ -161,9 +178,33 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            api_get, download, set_wallpaper, default_dir, files_exist, open_folder, state_load, state_save,
+            api_get, download, delete_file, set_wallpaper, default_dir, files_exist, open_folder, state_load, state_save,
             update_check, update_install, ai_vectors, ai_available, ai_set_hardware, ai_start
         ])
         .run(tauri::generate_context!())
         .expect("WallReco couldn't start");
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn deletes_only_its_own_files() {
+        let dir = std::env::temp_dir().join(format!("wallreco-delete-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let other = dir.join("holiday.jpg");
+        std::fs::write(&other, "x").unwrap();
+        assert!(super::delete_file(other.to_string_lossy().into()).await.is_err());
+        assert!(other.exists());
+        assert!(super::delete_file("wallhaven-relative.jpg".into()).await.is_err());
+        // Deleted outside the app already: nothing to do, not an error.
+        assert!(super::delete_file(dir.join("wallhaven-gone.jpg").to_string_lossy().into()).await.is_ok());
+        #[cfg(target_os = "linux")]
+        {
+            let mine = dir.join("wallhaven-abc123.jpg");
+            std::fs::write(&mine, "x").unwrap();
+            super::delete_file(mine.to_string_lossy().into()).await.unwrap();
+            assert!(!mine.exists());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

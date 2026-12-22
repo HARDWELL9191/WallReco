@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { categoryById, combine } from "../core/categories";
 import { useStore } from "../core/store";
 import { type Query, search, type Wallpaper } from "../core/wallhaven";
-import { Empty, ErrorNote, Progress, Shelf, useLoad, WallCard } from "./components";
+import { Empty, ErrorNote, Match, Progress, Shelf, useLoad, useMatch, WallCard } from "./components";
 import { ForYouShelf } from "./foryou";
 import { Icon } from "./icons";
 
@@ -41,16 +41,17 @@ function Hero({ pool }: { pool?: Wallpaper[] }) {
   const from = small?.length ? small : pool;
   const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
   const w = from?.[(day + skip) % from.length];
+  const ref = useMatch(w);
   if (!w) return <div className="hero" />;
   const busy = s.busy.get(w.id);
   return (
-    <section className="hero">
+    <section className="hero" ref={ref}>
       <button className="hero-art" onClick={() => s.open(w)} aria-label="Open today's pick">
         <img key={`t${w.id}`} className="hero-thumb" src={w.thumbs.original} alt="" />
         <img key={w.id} className={`hero-full ${loaded === w.id ? "loaded" : ""}`} src={w.path} alt="" onLoad={() => setLoaded(w.id)} />
       </button>
       <div className="hero-bar">
-        <div className="hero-text"><h1>Today's pick</h1><span className="tabular">{w.dimension_x} × {w.dimension_y}</span></div>
+        <div className="hero-text"><h1>Today's pick</h1><span className="tabular">{w.dimension_x} × {w.dimension_y} <Match w={w} long /></span></div>
         <button className="glass-button prominent big" disabled={busy !== undefined} onClick={() => void s.apply(w)}>{busy !== undefined ? <Progress value={busy} size={18} /> : <Icon name="desktop" size={18} />} Set as wallpaper</button>
         <button className="glass-button big icon-only" onClick={() => s.toggleFavorite(w)} title="Favorite" aria-label="Favorite" aria-pressed={s.isFavorite(w.id)}><Icon name={s.isFavorite(w.id) ? "heartFill" : "heart"} size={19} /></button>
         <button className="glass-button big icon-only" onClick={() => setSkip(skip + 1)} title="Show another" aria-label="Show another"><Icon name="shuffle" size={18} /></button>

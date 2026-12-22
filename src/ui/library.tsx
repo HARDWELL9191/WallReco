@@ -22,7 +22,7 @@ export function DownloadsPage() {
   return (
     <div className="page">
       <PageHeader title="Downloads"><button className="glass-button" onClick={() => void s.openFolder()}><Icon name="folder" size={16} /> Open folder</button></PageHeader>
-      {s.downloads.length ? <Grid min={s.settings.cardSize}>{s.downloads.map((d) => <WallCard key={d.w.id} w={d.w} />)}</Grid>
+      {s.downloads.length ? <Grid min={s.settings.cardSize}>{s.downloads.map((d) => <WallCard key={d.w.id} w={d.w} deletable />)}</Grid>
         : <Empty icon="download" title="Nothing downloaded yet" text="Wallpapers you download or set on your desktop show up here, saved at full size." />}
     </div>
   );

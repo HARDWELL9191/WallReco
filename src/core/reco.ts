@@ -7,7 +7,7 @@ import { message, store } from "./store";
 import { details, type Query, search, type Wallpaper } from "./wallhaven";
 import { mix, percent, score, type Taste, textKey, type Vec, wallpaperKey, words } from "./rank";
 
-export interface Pick { w: Wallpaper; match: number | null; from: string }
+export interface Pick { w: Wallpaper; from: string }
 interface Source { id: string; query: Omit<Query, "ratio" | "min">; page: number; last: number }
 
 const BATCH = 16;
@@ -73,12 +73,13 @@ class Reco {
       const { vectors, taste } = await this.#think(tagged);
       if (!here()) return;
       const scored = tagged.map((x) => ({ ...x, score: score(vectors.get(wallpaperKey(x.w.id))!, taste) }));
+      if (!this.plain) for (const x of scored) this.matches.set(x.w.id, percent(x.score));
       const have = store.hidden();
-      this.picks = [...this.picks, ...mix(scored).filter((x) => !have.has(x.w.id)).map((x): Pick => ({ w: x.w, from: x.from, match: this.plain ? null : percent(x.score) }))];
+      this.picks = [...this.picks, ...mix(scored).filter((x) => !have.has(x.w.id)).map((x): Pick => ({ w: x.w, from: x.from }))];
     } catch (e) {
       if (here()) this.error = message(e);
     } finally {
-      if (here()) { this.busy = false; store.notify(); }
+      if (here()) { this.busy = false; store.notify(); this.again(); }
     }
   }
 
@@ -108,31 +109,85 @@ class Reco {
     if (!this.#pool.length && failed) throw failed;
   }
 
-  async #think(items: { w: Wallpaper; tags: string[] }[]): Promise<{ vectors: Map<number, Vec>; taste: Taste }> {
+  /** What you like, in words: favorites and downloads, the categories you picked, and what you passed on. */
+  #words() {
     const about = (list: Wallpaper[]) => list.filter((w) => store.tags[w.id]).slice(0, 60).map((w): [number, string] => [wallpaperKey(w.id), describe(w, store.tags[w.id])]);
-    // Learn about a few liked and passed wallpapers whose tags aren't known yet.
-    const unknown = [...store.favorites, ...store.disliked].filter((w) => !store.tags[w.id]).slice(0, 4);
-    await each(unknown, 4, tagsOf);
-    const likes = about([...store.favorites, ...store.downloads.map((d) => d.w)]), dislikes = about(store.disliked);
     const interests = (store.settings.interests ?? []).flatMap((id): [number, string][] => {
       const c = categoryById(id);
       if (!c) return [];
       const text = `${c.kind ?? "general"} wallpaper. ${c.name}${c.q && c.q.toLowerCase() !== c.name.toLowerCase() ? `, ${c.q}` : ""}`;
       return [[textKey(text), text]];
     });
+    return { likes: about([...store.favorites, ...store.downloads.map((d) => d.w)]), dislikes: about(store.disliked), interests };
+  }
+
+  async #think(items: { w: Wallpaper; tags: string[] }[]): Promise<{ vectors: Map<number, Vec>; taste: Taste }> {
+    // Learn about a few liked and passed wallpapers whose tags aren't known yet.
+    const unknown = [...store.favorites, ...store.disliked].filter((w) => !store.tags[w.id]).slice(0, 4);
+    await each(unknown, 4, tagsOf);
+    const { likes, dislikes, interests } = this.#words();
     const all = [...items.map((x): [number, string] => [wallpaperKey(x.w.id), describe(x.w, x.tags)]), ...likes, ...dislikes, ...interests];
     let vectors: Map<number, Vec>;
     try {
       vectors = await native.aiVectors(all);
       this.plain = false;
     } catch (e) {
-      console.warn("For You without the AI:", e);
+      console.warn("Without the AI:", e);
       vectors = new Map(all.map(([k, t]) => [k, words(t)]));
       this.plain = true;
     }
     const pick = (l: [number, string][]) => l.map(([k]) => vectors.get(k)).filter((v): v is Vec => !!v);
     return { vectors, taste: { likes: pick(likes), interests: pick(interests), dislikes: pick(dislikes) } };
   }
+
+  // MARK: The match % on every wallpaper
+  // Wallhaven's lists don't say what's in a wallpaper; each one has to be asked about, 45 a minute at
+  // most. So: only what's on screen, newest first, and every answer is kept.
+
+  matches = new Map<string, number>();
+  /** On screen now, and in how many places (the same one can be in two shelves). */
+  #wanted = new Map<string, { w: Wallpaper; places: number }>();
+  #asking = 0;
+  #timer = 0;
+  #tasteKey = "";
+  #failed = new Set<string>();
+
+  /** A wallpaper came on screen / left it. */
+  want(w: Wallpaper) {
+    const places = (this.#wanted.get(w.id)?.places ?? 0) + 1;
+    this.#wanted.delete(w.id); // (to the end: newest first)
+    this.#wanted.set(w.id, { w, places });
+    this.#soon();
+  }
+  leave(id: string) { const x = this.#wanted.get(id); if (x && --x.places <= 0) this.#wanted.delete(id); }
+
+  #soon() { if (!this.#timer) this.#timer = window.setTimeout(() => { this.#timer = 0; void this.#match(); }, 120); }
+
+  async #match() {
+    if (!this.ready) return;
+    // A new favorite or category changes every match: work them out again (tags and vectors are kept).
+    const key = JSON.stringify([store.settings.interests, [...store.favorites, ...store.disliked].map((w) => w.id), store.downloads.map((d) => d.w.id)]);
+    if (key !== this.#tasteKey) { this.#tasteKey = key; this.matches.clear(); }
+    const open = [...this.#wanted.values()].reverse().map((x) => x.w).filter((w) => !this.matches.has(w.id));
+    // For You's own reading goes first.
+    if (!this.busy) for (const w of open) {
+      if (this.#asking >= 4) break;
+      if (store.tags[w.id] || this.#failed.has(w.id)) continue;
+      this.#asking++;
+      this.#failed.add(w.id); // (being asked; stays here only if it fails)
+      void tagsOf(w).then(() => this.#failed.delete(w.id), () => setTimeout(() => this.#failed.delete(w.id), 60_000)).finally(() => { this.#asking--; this.#soon(); });
+    }
+    const known = open.filter((w) => store.tags[w.id]).slice(0, 48);
+    if (!known.length) return;
+    try {
+      const { vectors, taste } = await this.#think(known.map((w) => ({ w, tags: store.tags[w.id] })));
+      if (this.plain || key !== this.#tasteKey) return;
+      for (const w of known) this.matches.set(w.id, percent(score(vectors.get(wallpaperKey(w.id))!, taste)));
+      store.notify();
+    } catch (e) { console.warn("match:", e); }
+  }
+  /** What you like changed, or For You is done reading: look at what's on screen again. */
+  again() { this.#soon(); }
 }
 
 async function tagsOf(w: Wallpaper): Promise<string[]> {

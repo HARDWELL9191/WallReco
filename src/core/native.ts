@@ -16,6 +16,7 @@ export interface Native {
   aiStart(): Promise<{ backend: string; detail: string }>;
   download(id: string, url: string, dir: string | null): Promise<string>;
   setWallpaper(path: string): Promise<void>;
+  deleteFile(path: string): Promise<void>;
   defaultDir(): Promise<string>;
   filesExist(paths: string[]): Promise<boolean[]>;
   openFolder(dir: string | null): Promise<void>;
@@ -35,6 +36,7 @@ export const native: Native = {
   aiSetHardware: (hardware) => invoke("ai_set_hardware", { hardware }),
   aiStart: () => invoke("ai_start"),
   download: (id, url, dir) => invoke("download", { id, url, dir }),
+  deleteFile: (path) => invoke("delete_file", { path }),
   setWallpaper: (path) => invoke("set_wallpaper", { path }),
   defaultDir: () => invoke("default_dir"),
   filesExist: (paths) => invoke("files_exist", { paths }),

@@ -55,6 +55,7 @@ export const mock: Native = {
   async aiAvailable() { return { npu: null, gpu: "AMD Radeon", error: null }; },
   async aiSetHardware() {}, async aiStart() { await wait(300); return { backend: "gpu", detail: "GPU: AMD Radeon (WebGPU over Vulkan)" }; },
   async download(id) { await wait(500); const p = `/home/tim/Pictures/WallReco/wallhaven-${id}.jpg`; files.add(p); return p; },
+  async deleteFile(p) { files.delete(p); },
   async setWallpaper() { await wait(100); },
   async defaultDir() { return "/home/tim/Pictures/WallReco"; },
   async filesExist(p) { return p.map((x) => files.has(x)); },

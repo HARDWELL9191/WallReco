@@ -615,3 +615,10 @@ body, .interests { background: #000; background-image: none; }
 .bubble.bubble-match { background-color: rgba(242, 242, 244, 0.92); color: #0a0a0b; box-shadow: none; }
 .bubble.bubble-current { background-color: rgba(0, 0, 0, 0.72); }
 .toast { background-color: #1c1c1f; }
+/* Downloads: delete is always there, not only on hover. */
+.card-delete { border: 0; padding: 0; width: 28px; height: 28px; right: 6px; }
+.card-delete:hover { background-color: #e5484d; color: #fff; }
+.card-cover:has(.card-delete) .card-heart { right: 40px; }
+.hero-text .bubble-match { margin-left: 6px; text-shadow: none; }
+.bubble-in { animation: bubble-in 0.25s ease-out; }
+@keyframes bubble-in { from { opacity: 0; } }

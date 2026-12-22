@@ -27,7 +27,7 @@ export function ForYouPage() {
         {reco.ready && <button className="glass-button" disabled={reco.busy} onClick={() => reco.rebuild()}><Icon name="refresh" size={16} /> New picks</button>}
       </PageHeader>
       {!reco.ready ? <Empty icon="wand" title="Tell it what you like" text="Pick a few categories, or favorite some wallpapers, and the picks start here.">{change}</Empty> : <>
-        <Grid min={s.settings.cardSize}>{picks.map((p) => <WallCard key={p.w.id} w={p.w} match={p.match} />)}</Grid>
+        <Grid min={s.settings.cardSize}>{picks.map((p) => <WallCard key={p.w.id} w={p.w} />)}</Grid>
         <LoadMore key={reco.picks.length} active={!reco.busy && !reco.done && !reco.error} onVisible={more} />
         {reco.error ? <ErrorNote text={reco.error} retry={more} /> : reco.busy ? <Spinner label={picks.length ? undefined : "Finding wallpapers you'll like"} />
           : reco.done && !picks.length && <Empty icon="image" title="No picks at this size" text="Try another aspect ratio or a lower minimum size in Settings." />}
@@ -42,7 +42,7 @@ export function ForYouShelf() {
   const w = s.settings.cardSize;
   return (
     <Shelf title="For You" icon="wand" action={{ label: "See all", run: () => s.select("forYou") }}>
-      {picks.length ? picks.slice(0, 24).map((p) => <WallCard key={p.w.id} w={p.w} width={w} match={p.match} />)
+      {picks.length ? picks.slice(0, 24).map((p) => <WallCard key={p.w.id} w={p.w} width={w} />)
         : Array.from({ length: 5 }, (_, i) => <div key={i} className="ghost" style={{ width: w, height: Math.round(w * 9 / 16) + 25 }}><div /></div>)}
     </Shelf>
   );

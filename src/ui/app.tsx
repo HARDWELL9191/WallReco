@@ -141,6 +141,7 @@ function CardMenu() {
     <div ref={ref} className="menu context-menu" style={{ left: Math.min(m.x, innerWidth - 250), top: Math.min(m.y, innerHeight - 330) }}>
       {item("desktop", "Set as wallpaper", () => void s.apply(w))}
       {!s.downloaded(w.id) && item("download", "Download", () => void s.download(w))}
+      {s.downloaded(w.id) && item("trash", "Delete download", () => void s.remove(w.id))}
       {item(s.isFavorite(w.id) ? "heartFill" : "heart", s.isFavorite(w.id) ? "Remove from favorites" : "Add to favorites", () => s.toggleFavorite(w))}
       {item("thumbsDown", "Not for me", () => s.notForMe(w))}
       <div className="menu-divider" />

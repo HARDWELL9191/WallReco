@@ -144,7 +144,22 @@ class Store {
   progress(id: string, got: number, total: number) {
     if (this.busy.has(id)) { this.busy.set(id, total ? got / total : null); this.notify(); }
   }
-  forget(id: string) { this.downloads = this.downloads.filter((d) => d.w.id !== id); this.save(); }
+  /** Moves the file to the trash and takes it off Downloads. */
+  async remove(id: string, sure = false) {
+    const d = this.downloaded(id);
+    if (!d) return;
+    if (this.current === id && !sure) {
+      this.toast("This one's on your desktop right now", "info", { label: "Delete anyway", run: () => void this.remove(id, true) }, 8000);
+      return;
+    }
+    try {
+      await native.deleteFile(d.path);
+      this.downloads = this.downloads.filter((x) => x.w.id !== id);
+      if (this.current === id) this.current = null;
+      this.save();
+      this.toast("Moved to the trash", "success");
+    } catch (e) { this.toast(message(e), "error"); }
+  }
   async openFolder() { try { await native.openFolder(this.settings.dir); } catch (e) { this.toast(message(e), "error"); } }
 
   toast(text: string, tone: Toast["tone"] = "info", action?: Toast["action"], ms = tone === "error" ? 8000 : 4000) {
