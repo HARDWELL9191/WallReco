@@ -119,9 +119,19 @@ jobs:
           if ($p.HasExited) { Write-Host "::error::The app closed by itself (code $($p.ExitCode))"; exit 1 }
           # Closing leaves a small copy in the tray; starting it again opens the window there.
           $full = (Get-Process wallreco, msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
-          $p.Refresh(); [void]$p.CloseMainWindow(); Start-Sleep 15
-          $t = @(Get-CimInstance Win32_Process -Filter "Name='wallreco.exe'")
-          if ($t.Count -ne 1 -or $t[0].ProcessId -eq $p.Id -or $t[0].CommandLine -notmatch '--tray') { Write-Host "::error::Closing didn't leave one copy in the tray: $($t | ForEach-Object { $_.CommandLine })"; exit 1 }
+          $data = "$env:APPDATA\com.tim.wallreco"
+          foreach ($round in 1..4) {
+            $p.Refresh(); $old = $p.Id; $asked = $p.CloseMainWindow(); Start-Sleep 15
+            $t = @(Get-CimInstance Win32_Process -Filter "Name='wallreco.exe'")
+            if ($t.Count -ne 1 -or $t[0].ProcessId -eq $old -or $t[0].CommandLine -notmatch '--tray') {
+              $crash = (Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error' } -MaxEvents 2 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message -replace '\s+', ' ' }) -join ' | '
+              Write-Host "::error::Round ${round}: closing didn't leave one copy in the tray. Asked: $asked, was $old, now $($t.Count): $(($t | ForEach-Object { "$($_.ProcessId) from $($_.ParentProcessId) $($_.CommandLine)" }) -join '; '). Note: $(Get-Content "$data\tray-problem.txt" -ErrorAction SilentlyContinue). Crashes: $crash"; exit 1
+            }
+            if ($round -lt 4) {
+              Start-Process src-tauri/target/release/wallreco.exe; Start-Sleep 10; $p = Get-Process -Id $t[0].ProcessId
+            }
+          }
+          if (Test-Path "$data\tray-problem.txt") { Write-Host "::warning::The tray copy needed more than one try: $(Get-Content "$data\tray-problem.txt")" }
           $small = (Get-Process -Id $t[0].ProcessId).PrivateMemorySize64 / 1MB
           $web = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'wallreco' }).Count
           if ($web -ne 0) { Write-Host "::error::$web web view processes are still there in the tray"; exit 1 }
@@ -141,7 +151,7 @@ jobs:
             public static string Line(uint pid) { string o = "none"; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(64); GetClassName(h, s, 64); R r; if (p == pid && IsWindowVisible(h) && s.ToString() == "Static" && GetWindowRect(h, out r)) o = r.L + "," + r.T + " " + (r.Rt - r.L) + "x" + (r.B - r.T); return true; }, IntPtr.Zero); return o; }
             public static void Click(int x, int y) { SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); } }'
           [void][U]::SetProcessDPIAware()
-          $data = "$env:APPDATA\com.tim.wallreco"; New-Item -ItemType Directory -Force $data | Out-Null
+          New-Item -ItemType Directory -Force $data | Out-Null
           '{"settings":{"interests":["nature","cars","anime"]}}' | Set-Content "$data\wallreco.json" -Encoding ascii
           $env:WALLRECO_AMD = '1'
           $p = Start-Process src-tauri/target/release/wallreco.exe -PassThru; Start-Sleep 20; $p.Refresh()

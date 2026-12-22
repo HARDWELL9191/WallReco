@@ -224,6 +224,8 @@ function Viewer() {
   return (
     <div className={`viewer ${idle ? "idle" : ""}`} onClick={() => void close()}>
       <div className="viewer-back" ref={back} />
+      {/* One pixel that keeps changing, unseen: over a picture that never does, AMD's driver stops moving the pointer (amd.rs). */}
+      <div className="viewer-alive" />
       <div className="viewer-frame" ref={frame} style={{ width: `min(100vw, ${100 * ratio}vh)`, aspectRatio: ratio }}>
         <img src={w.thumbs.original} alt="" />
         <img className={`viewer-full ${loaded ? "loaded" : ""}`} src={w.path} alt="" onLoad={() => setLoaded(true)} />

@@ -121,25 +121,44 @@ fn close(app: &AppHandle, to_tray: bool) {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        let last = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if to_tray {
-                relaunch(&last);
-            }
-            last.exit(0);
-        });
+        if to_tray {
+            // The new copy mustn't find this one and hand over to it.
+            let (done, released) = tokio::sync::oneshot::channel();
+            let lock = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                tauri_plugin_single_instance::destroy(&lock);
+                let _ = done.send(());
+            });
+            let _ = released.await;
+            relaunch(&app).await;
+        }
+        app.exit(0);
     });
 }
 
-fn relaunch(app: &AppHandle) {
+/// Starts the copy that stays in the tray, and only lets go once it's surely running.
+async fn relaunch(app: &AppHandle) {
     let Some(exe) = std::env::var_os("APPIMAGE").map(Into::into).or_else(|| std::env::current_exe().ok()) else { return };
-    // The new copy mustn't find this one and hand over to it.
-    tauri_plugin_single_instance::destroy(app);
-    let mut c = std::process::Command::new(exe);
-    c.arg(FLAG);
-    #[cfg(not(windows))]
-    crate::wallpaper::clean(&mut c);
-    if let Err(e) = c.spawn() {
-        eprintln!("Couldn't stay in the tray: {e}");
+    let mut notes = vec![];
+    for _ in 0..4 {
+        let mut c = std::process::Command::new(&exe);
+        c.arg(FLAG);
+        #[cfg(not(windows))]
+        crate::wallpaper::clean(&mut c);
+        match c.spawn() {
+            Ok(mut copy) => {
+                tokio::time::sleep(Duration::from_millis(2000)).await;
+                match copy.try_wait() {
+                    Ok(Some(code)) => notes.push(format!("it closed by itself: {code}")),
+                    _ => break,
+                }
+            }
+            Err(e) => notes.push(format!("it didn't start: {e}")),
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    // For finding out why, if it ever needs more than one try.
+    if let (false, Ok(dir)) = (notes.is_empty(), app.path().app_data_dir()) {
+        let _ = std::fs::write(dir.join("tray-problem.txt"), notes.join("\n"));
     }
 }

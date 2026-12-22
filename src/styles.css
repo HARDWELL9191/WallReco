@@ -636,3 +636,5 @@ body, .interests { background: #000; background-image: none; }
 .stage:is(:hover, :focus-visible) .stage-hint { opacity: 1; transform: none; }
 .stage:active { transform: scale(0.985); transition-duration: 0.12s; }
 @media (prefers-reduced-motion: reduce) { .stage, .stage img, .stage-hint { transition: none; } .stage:is(:hover, :focus-visible) img, .stage:active { transform: none; } }
+.viewer-alive { position: absolute; left: 0; bottom: 0; z-index: 3; width: 2px; height: 2px; pointer-events: none; animation: alive 0.2s steps(1) infinite; }
+@keyframes alive { 0% { background: #000; } 50% { background: #040404; } }
