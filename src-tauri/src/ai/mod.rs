@@ -29,7 +29,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use store::VectorStore;
 
 /// Saved vectors; the name changes with the model, so a new model starts fresh.
-const STORE_FILE: &str = "pictures-tinyclip-v1.bin";
+const STORE_FILE: &str = "pictures-tinyclip-v2.bin";
 
 /// Qualcomm's QNN execution provider (the onnxruntime-qnn plugin).
 const QNN_EP: &str = "QNNExecutionProvider";
@@ -193,7 +193,7 @@ impl Engine {
         Ok(guard)
     }
 
-    /// Wallpapers seen before: 512 numbers of what's in them, then how black and how bright they are.
+    /// Wallpapers seen before: 512 numbers of what's in them, then how black, how white and how bright they are.
     pub fn known(&self, ids: &[i64]) -> HashMap<i64, Vec<f32>> {
         let store = self.store.lock().unwrap();
         ids.iter().filter_map(|id| store.get(*id).map(|v| (*id, v.to_vec()))).collect()
@@ -211,9 +211,9 @@ impl Engine {
         };
         let mut fresh = Vec::new();
         for (id, p) in pictures {
-            let (black, light) = (p.black, p.light);
+            let shade = [p.black, p.white, p.light];
             let mut v = embed(loaded, p.pixels)?;
-            v.extend([black, light]);
+            v.extend(shade);
             fresh.push((id, v));
         }
         self.store.lock().unwrap().append(&fresh);

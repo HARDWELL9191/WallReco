@@ -55,7 +55,7 @@ export const mock: Native = {
     const no = new URLSearchParams(location.search).has("noai");
     return Object.fromEntries(items.map(([id]) => {
       const n = parseInt(id.replace(/^x+/, "") || "0", 36), v = Float32Array.from({ length: 512 }, (_, i) => 1 + Math.sin(n * 12.9 + i * (1 + (n % 7)))), len = Math.hypot(...v);
-      return [id, { black: (n % 10) / 10, light: n % 3 ? 30 : 160, v: no ? null : v.map((x) => x / len) }];
+      return [id, { black: (n % 10) / 10, white: n % 4 ? 0 : 0.6, light: n % 3 ? 30 : 160, v: no ? null : v.map((x) => x / len) }];
     }));
   },
   async syncWho() { return sessionStorage.getItem("who"); },

@@ -11,7 +11,7 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-SEARCH = {"anime": ("", "010"), "cars": ("car", "100"), "nature": ("nature", "100"), "oled": ("black background", "111"), "space": ("space", "100"), "cats": ("cats", "100"), "food": ("food", "100"), "architecture": ("architecture", "100")}
+SEARCH = {"anime": ("", "010"), "cars": ("car", "100"), "nature": ("nature", "100"), "oled": ("black background", "111"), "space": ("space", "100"), "white background": ("white background", "111"), "cats": ("cats", "100"), "food": ("food", "100"), "architecture": ("architecture", "100")}
 MEAN, STD = np.array([0.48145466, 0.4578275, 0.40821073], np.float32), np.array([0.26862954, 0.26130258, 0.27577711], np.float32)
 session = ort.InferenceSession(sys.argv[1])
 
@@ -25,7 +25,7 @@ def look(w):
     light = np.asarray(im, np.float32) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
     x = ((np.asarray(im.resize((224, 224), Image.BICUBIC), np.float32) / 255 - MEAN) / STD).transpose(2, 0, 1)[None]
     v = session.run(None, {"pixel_values": x})[0][0]
-    return {"id": w["id"], "category": w["category"], "black": float((light < 20).mean()), "light": float(light.mean()), "v": [round(float(a), 5) for a in v / np.linalg.norm(v)]}
+    return {"id": w["id"], "category": w["category"], "black": float((light < 20).mean()), "white": float((np.asarray(im).min(2) >= 235).mean()), "light": float(light.mean()), "v": [round(float(a), 5) for a in v / np.linalg.norm(v)]}
 
 
 out = {}

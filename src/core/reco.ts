@@ -49,7 +49,7 @@ class Reco {
     }
   }
   /** Only the ones really that dark. One that can't be checked stays out. */
-  async shadeOnly(list: Wallpaper[], s: Shade): Promise<Wallpaper[]> {
+  async shadeOnly(list: Wallpaper[], s: Shade[]): Promise<Wallpaper[]> {
     await this.look(list);
     return list.filter((w) => { const l = this.#looks.get(w.id); return !!l && shaded(l, s); });
   }
@@ -89,7 +89,7 @@ class Reco {
     this.#tasteKey = key;
     return this.#taste = {
       average, favorites: seen(liked), passed: seen(passed), all: allWords,
-      interests: (store.settings.interests ?? []).flatMap((id) => { const c = categoryById(id), v = words.get(id); return c && v ? [{ id, v, kind: c.q ? undefined : c.kind, shade: c.shade }] : []; }),
+      interests: (store.settings.interests ?? []).flatMap((id) => { const c = categoryById(id), v = words.get(id) ?? (c?.shade && allWords[0]); return c && v ? [{ id, v, kind: c.q ? undefined : c.kind, shade: c.shade }] : []; }),
     };
   }
   #percent(w: Wallpaper, t: Taste): number | null {

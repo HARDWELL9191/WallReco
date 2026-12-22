@@ -19,7 +19,7 @@ export type Ratio = "16x9" | "16x10" | "21x9" | "32x9" | "any";
 export type MinRes = "4K" | "5K" | "8K";
 export type Kind = "general" | "anime" | "people";
 
-export interface Query { q?: string; kinds?: Kind[]; sort: Sort; range?: Range; ratio: Ratio; min: MinRes; color?: string; /** Checked in the app, by its pixels. */ shade?: Shade }
+export interface Query { q?: string; kinds?: Kind[]; sort: Sort; range?: Range; ratio: Ratio; min: MinRes; color?: string; /** Checked in the app, by its pixels. */ shade?: Shade[] }
 
 export const RATIOS: { value: Ratio; label: string; detail: string }[] = [
   { value: "16x9", label: "16:9", detail: "Most monitors and TVs" },
@@ -60,9 +60,9 @@ export function params(query: Query, page = 1, seed?: string | null): [string, s
   return p;
 }
 
-export const queryKey = (q: Query) => params(q).map((x) => x.join("=")).join("&") + (q.shade ? `&${q.shade}` : "");
+export const queryKey = (q: Query) => params(q).map((x) => x.join("=")).join("&") + (q.shade ? `&${q.shade.join()}` : "");
 
-let shadeOnly = async (list: Wallpaper[], _s: Shade) => list;
+let shadeOnly = async (list: Wallpaper[], _s: Shade[]) => list;
 export const setShadeOnly = (f: typeof shadeOnly) => { shadeOnly = f; };
 
 /** "4K", "5K", "8K": what a file really is. */

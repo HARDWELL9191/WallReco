@@ -100,6 +100,7 @@ async fn off_thread<T: Send + 'static>(engine: &Arc<ai::Engine>, f: impl FnOnce(
 #[derive(serde::Serialize)]
 struct Look {
     black: f32,
+    white: f32,
     light: f32,
     /// What's in it, for the match (None: the AI can't run here).
     v: Option<Vec<f32>>,
@@ -122,15 +123,15 @@ async fn ai_look(items: Vec<(String, String)>, engine: Ai<'_>, client: State<'_,
     let files = client.previews(new).await;
     let (dark, fresh) = off_thread(&engine, move |e| {
         let pictures: Vec<_> = files.into_iter().filter_map(|(k, b)| Some((k, ai::picture::read(&b).ok()?))).collect();
-        let dark: Vec<_> = pictures.iter().map(|(k, p)| (*k, p.black, p.light)).collect();
+        let dark: Vec<_> = pictures.iter().map(|(k, p)| (*k, p.black, p.white, p.light)).collect();
         (dark, e.see(pictures))
     })
     .await?;
     seen.extend(fresh.unwrap_or_default());
-    let mut out: HashMap<String, Look> = dark.into_iter().map(|(k, black, light)| (names[&k].clone(), Look { black, light, v: None })).collect();
+    let mut out: HashMap<String, Look> = dark.into_iter().map(|(k, black, white, light)| (names[&k].clone(), Look { black, white, light, v: None })).collect();
     for (k, mut v) in seen {
-        if let (Some(light), Some(black)) = (v.pop(), v.pop()) {
-            out.insert(names[&k].clone(), Look { black, light, v: Some(v) });
+        if let (Some(light), Some(white), Some(black)) = (v.pop(), v.pop(), v.pop()) {
+            out.insert(names[&k].clone(), Look { black, white, light, v: Some(v) });
         }
     }
     Ok(out)
@@ -250,8 +251,10 @@ pub fn run() {
             let data = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data)?;
             refresh_icons(&data, &app.package_info().version.to_string());
-            // Left by the earlier, tag-reading AI.
-            let _ = std::fs::remove_file(data.join("embeddings-bge-small-v1.bin"));
+            // Left by earlier versions of the AI.
+            for old in ["embeddings-bge-small-v1.bin", "pictures-tinyclip-v1.bin"] {
+                let _ = std::fs::remove_file(data.join(old));
+            }
             app.manage(sync::Sync::new(&data));
             app.manage(Arc::new(ai::Engine::new(ai::Paths { resources, data })));
             Ok(())

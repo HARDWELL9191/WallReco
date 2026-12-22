@@ -21,7 +21,7 @@ test("categories have their own names", () => {
   assert.ok(CATEGORIES.length > 90);
 });
 const unit = (...v: number[]) => { const n = Math.hypot(...v); return v.map((x) => x / n); };
-const look = (v: number[], black = 0.1, light = 90) => ({ v, black, light });
+const look = (v: number[], black = 0.1, light = 90) => ({ v, black, light, white: 0 });
 const taste = (t: Partial<Taste>): Taste => ({ average: [0, 0, 0], favorites: [], passed: [], interests: [], all: [unit(1, 1, 1)], ...t });
 test("closer to a favorite is a bigger match, close to a passed one a smaller one", () => {
   const t = taste({ favorites: [unit(1, 0, 0)] });
@@ -37,10 +37,10 @@ test("a wallpaper in a picked category matches; OLED goes by pixels", () => {
   assert.ok(match(look(unit(1, 1, 1)), t, "anime")! > match(look(unit(1, 1, 1)), t, "general")!);
   const o = taste({ interests: [{ id: "oled", v: unit(1, 1, 1), shade: "oled" }] });
   assert.ok(match(look(unit(1, 0, 0), 0.8, 20), o)! > 80 && match(look(unit(1, 0, 0), 0.02, 220), o)! < 10);
-  assert.ok(!forOled({ black: 0.5, light: 120, v: null }) && !forOled({ black: 0, light: 250, v: null }) && forOled({ black: 0.7, light: 25, v: null }));
+  assert.ok(!forOled({ white: 0, black: 0.5, light: 120, v: null }) && !forOled({ white: 1, black: 0, light: 250, v: null }) && forOled({ white: 0, black: 0.7, light: 25, v: null }));
 });
 test("every category has its vector", () => {
-  for (const c of CATEGORIES) { const v = unpack((packed as Record<string, string>)[c.id]); assert.equal(v.length, 512, c.id); assert.ok(Math.abs(dot(v, v) - 1) < 1e-4); }
+  for (const c of CATEGORIES.filter((c) => !c.shade)) { const v = unpack((packed as Record<string, string>)[c.id]); assert.equal(v.length, 512, c.id); assert.ok(Math.abs(dot(v, v) - 1) < 1e-4); }
 });
 test("two PCs become one: the newest change wins, also taking one off", () => {
   const w = (id: string) => ({ id, path: "p", thumbs: { large: "t" } }) as never;
@@ -59,19 +59,19 @@ test("picks don't come ten of a kind in a row", () => {
   assert.equal(out.length, 7);
 });
 test("categories combine", () => {
-  assert.deepEqual(combine(["anime", "oled"]), { q: "black background", kinds: ["anime"], color: "000000", shade: "oled" });
+  assert.deepEqual(combine(["anime", "oled"]), { q: "black background", kinds: ["anime"], color: "000000", shade: ["oled"] });
   assert.deepEqual(combine(["nature", "cars"], "red"), { q: "red nature car", kinds: ["general"], color: undefined, shade: undefined });
   assert.equal(combine(["cars", "oled"]).kinds, undefined);
   assert.deepEqual(combine(["anime", "nature"]).kinds, ["anime"]);
   assert.deepEqual(combine([]), { q: undefined, kinds: undefined, color: undefined, shade: undefined });
   assert.equal(Object.fromEntries(params({ ...combine(["anime", "people"]), sort: "hot", ratio: "any", min: "4K" })).categories, "011");
 });
-test("Dark sits next to OLED: dark, but not black", () => {
-  const l = (black: number, light: number) => ({ black, light, v: null });
-  // A night beach with neon waves, as measured.
-  assert.ok(shaded(l(0.01, 72), "dark") && !shaded(l(0.01, 72), "oled"));
-  assert.ok(shaded(l(0.8, 20), "oled") && !shaded(l(0.8, 20), "dark") && shaded(l(0.8, 20), "both"));
-  for (const s of ["oled", "dark", "both"] as const) assert.ok(!shaded(l(0, 200), s));
-  assert.deepEqual(combine(["anime", "dark"]), { q: undefined, kinds: ["anime"], color: undefined, shade: "dark" });
-  assert.deepEqual(combine(["anime", "dark", "oled"]), { q: undefined, kinds: ["anime"], color: undefined, shade: "both" });
+test("OLED, Dark and Light", () => {
+  const l = (black: number, light: number, white = 0) => ({ black, light, white, v: null });
+  const night = l(0.01, 72), pink = l(0, 141, 0.05), black = l(0.8, 20), plain = l(0, 217, 0.58);
+  const is = (x: ReturnType<typeof l>) => (["oled", "dark", "light"] as const).filter((s) => shaded(x, [s]));
+  assert.deepEqual([night, pink, black, plain].map(is), [["dark"], ["light"], ["oled"], []]);
+  assert.ok(shaded(night, ["oled", "dark"]) && shaded(black, ["oled", "dark"]) && !shaded(pink, ["oled", "dark"]));
+  assert.deepEqual(combine(["anime", "dark"]), { q: undefined, kinds: ["anime"], color: undefined, shade: ["dark"] });
+  assert.deepEqual(combine(["anime", "dark", "oled"]), { q: undefined, kinds: ["anime"], color: undefined, shade: ["dark", "oled"] });
 });

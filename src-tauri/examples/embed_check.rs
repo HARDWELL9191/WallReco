@@ -15,7 +15,7 @@ fn main() {
         let p = picture::read(include_bytes!("../../tests/fixtures/picture.png")).unwrap();
         let id = n as i64 + 1;
         let v = &engine.see(vec![(id, p)]).expect("the model didn't run")[&id];
-        assert_eq!(v.len(), 514);
+        assert_eq!(v.len(), 515);
         let s = same(&v[..512]);
         notes.push(format!("{hw:?}: {} ({}), same as the reference {s:.4}", status.backend, status.detail));
         assert!(s > 0.985, "{notes:?}");

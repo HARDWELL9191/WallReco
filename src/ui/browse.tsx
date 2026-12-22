@@ -92,7 +92,7 @@ function useClose(open: boolean, ref: React.RefObject<HTMLElement | null>, close
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-interface WallProps { categories?: string[]; shade?: Shade; q?: string; kinds?: Kind[]; color?: string; sort?: Sort; range?: Range; lead?: ReactNode }
+interface WallProps { categories?: string[]; shade?: Shade[]; q?: string; kinds?: Kind[]; color?: string; sort?: Sort; range?: Range; lead?: ReactNode }
 
 export function Wall({ categories, shade, q, kinds, color: color0, sort: sort0 = "favorites", range: range0 = "1y", lead }: WallProps) {
   const s = useStore();

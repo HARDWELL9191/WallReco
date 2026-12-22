@@ -11,16 +11,19 @@ pub struct Picture {
     pub pixels: Vec<f32>,
     /// Share of the picture that's black or as good as (an OLED's pixels are off or nearly).
     pub black: f32,
+    /// Share that's plain white (a white background is mostly this; pink, sky or skin aren't).
+    pub white: f32,
     /// Average brightness, 0 to 255.
     pub light: f32,
 }
 
 pub fn read(bytes: &[u8]) -> Result<Picture, String> {
     let rgb = image::load_from_memory(bytes).map_err(|e| format!("preview: {e}"))?.to_rgb8();
-    let (mut black, mut light) = (0u32, 0f64);
+    let (mut black, mut white, mut light) = (0u32, 0u32, 0f64);
     for p in rgb.pixels() {
         let l = 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
         black += (l < 20.0) as u32;
+        white += p.0.iter().all(|c| *c >= 235) as u32;
         light += l;
     }
     let n = (rgb.width() * rgb.height()).max(1);
@@ -32,7 +35,7 @@ pub fn read(bytes: &[u8]) -> Result<Picture, String> {
             pixels[c * size + i] = (p[c] as f32 / 255.0 - MEAN[c]) / STD[c];
         }
     }
-    Ok(Picture { pixels, black: black as f32 / n as f32, light: (light / n as f64) as f32 })
+    Ok(Picture { pixels, black: black as f32 / n as f32, white: white as f32 / n as f32, light: (light / n as f64) as f32 })
 }
 
 #[cfg(test)]
@@ -46,9 +49,11 @@ mod tests {
     #[test]
     fn dark_and_bright() {
         let b = super::read(&png([4, 4, 6])).unwrap();
-        assert!(b.black > 0.99 && b.light < 10.0 && b.pixels.len() == 3 * 224 * 224);
+        assert!(b.black > 0.99 && b.white == 0.0 && b.light < 10.0 && b.pixels.len() == 3 * 224 * 224);
         let w = super::read(&png([255, 255, 255])).unwrap();
-        assert!(w.black == 0.0 && w.light > 250.0);
+        assert!(w.black == 0.0 && w.white == 1.0 && w.light > 250.0);
+        let p = super::read(&png([250, 180, 200])).unwrap();
+        assert!(p.white == 0.0 && p.light > 150.0);
         assert!(super::read(b"not a picture").is_err());
     }
 }

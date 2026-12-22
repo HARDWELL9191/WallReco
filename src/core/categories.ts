@@ -4,7 +4,7 @@
 import type { Shade } from "./rank.ts";
 import type { Kind, Query } from "./wallhaven.ts";
 
-export interface Category { id: string; name: string; group: string; icon: string; q?: string; kind?: Kind; color?: string; /** Checked by its pixels. */ shade?: Shade }
+export interface Category { id: string; name: string; group: string; icon: string; q?: string; kind?: Kind; color?: string; /** Checked by its pixels, not tags. */ shade?: Shade }
 
 const g = (group: string, icon: string, kind: Kind | undefined, list: (string | [name: string, q: string, more?: Partial<Category>])[]): Category[] =>
   list.map((x) => {
@@ -14,7 +14,7 @@ const g = (group: string, icon: string, kind: Kind | undefined, list: (string | 
 
 export const CATEGORIES: Category[] = [
   ...g("Popular", "sparkles", undefined, [
-    ["Anime", "", { kind: "anime" }], ["OLED", "black background", { color: "000000", shade: "oled", icon: "moon" }], ["Dark", "", { shade: "dark", icon: "night" }], ["Nature", "nature", { kind: "general", icon: "leaf" }],
+    ["Anime", "", { kind: "anime" }], ["OLED", "black background", { color: "000000", shade: "oled", icon: "moon" }], ["Dark", "", { shade: "dark", icon: "night" }], ["Light", "", { shade: "light", icon: "sun" }], ["Nature", "nature", { kind: "general", icon: "leaf" }],
     ["Cars", "car", { kind: "general", icon: "car" }], ["Space", "space", { kind: "general", icon: "planet" }], ["Games", "video games", { icon: "gamepad" }],
     ["Cities", "cityscape", { kind: "general", icon: "city" }], ["Minimal", "minimalism", { icon: "circle" }], ["People", "", { kind: "people", icon: "person" }],
   ]),
@@ -64,9 +64,9 @@ export const categoryById = (id: string) => CATEGORIES.find((c) => c.id === id);
 /** Several categories at once: wallpapers that are all of them (Anime + OLED: anime on black). */
 export function combine(ids: string[], text = ""): Pick<Query, "q" | "kinds" | "color" | "shade"> {
   const all = ids.flatMap((id) => categoryById(id) ?? []);
-  // OLED and Dark together: anything dark, so OLED's tag doesn't narrow it.
-  const shades = new Set(all.flatMap((c) => c.shade ?? [])), shade: Shade | undefined = shades.size > 1 ? "both" : [...shades][0];
-  const list = shade === "both" ? all.filter((c) => !c.shade) : all;
+  const shade = [...new Set(all.flatMap((c) => c.shade ?? []))];
+  // OLED with Dark or Light means either, so OLED's tag mustn't narrow it.
+  const list = shade.length > 1 ? all.filter((c) => !c.shade) : all;
   // Wallhaven takes every word as "must have", so tags are simply put together, each word once.
   const words = [text.trim(), ...list.map((c) => c.q ?? "")].join(" ").split(/\s+/).filter(Boolean);
   const q = words.filter((w, i) => words.findIndex((x) => x.toLowerCase() === w.toLowerCase()) === i).join(" ");
@@ -74,5 +74,5 @@ export function combine(ids: string[], text = ""): Pick<Query, "q" | "kinds" | "
   const said = new Set(list.map((c) => c.kind));
   const strong = [...said].filter((k): k is Kind => k === "anime" || k === "people");
   const kinds = strong.length ? strong : said.size === 1 && said.has("general") ? ["general" as Kind] : undefined;
-  return { q: q || undefined, kinds, color: list.find((c) => c.color)?.color, shade };
+  return { q: q || undefined, kinds, color: list.find((c) => c.color)?.color, shade: shade.length ? shade : undefined };
 }

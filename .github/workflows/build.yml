@@ -148,9 +148,9 @@ jobs:
           sleep 45
           import -window root "$RUNNER_TEMP/startup.png"
           pgrep -f WebKitWebProcess > /dev/null || { tail -40 "$RUNNER_TEMP/app.log"; echo "::error::The app isn't running"; exit 1; }
-          vectors=$(stat -c %s ~/.local/share/com.tim.wallreco/pictures-tinyclip-v1.bin 2>/dev/null || echo 0)
+          vectors=$(stat -c %s ~/.local/share/com.tim.wallreco/pictures-tinyclip-v2.bin 2>/dev/null || echo 0)
           spread=$(convert "$RUNNER_TEMP/startup.png" -format '%[fx:standard_deviation]' info:)
-          echo "::notice::App ran from the AppImage: the AI looked at $((vectors / 2064)) wallpapers, picture variation $spread"
+          echo "::notice::App ran from the AppImage: the AI looked at $((vectors / 2068)) wallpapers, picture variation $spread"
           [ "$vectors" -gt 40000 ] || { tail -40 "$RUNNER_TEMP/app.log"; echo "::error::The AI looked at too few wallpapers"; exit 1; }
           python3 -c "import sys; sys.exit(float('$spread') < 0.02)" || { echo "::error::The window looks blank"; exit 1; }
       - uses: actions/upload-artifact@v7
