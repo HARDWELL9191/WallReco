@@ -15,20 +15,29 @@ const curve = (points: [number, number][]) => (x: number) => {
   for (let i = 1; i < points.length; i++) if (x <= points[i][0]) { const [a, p] = points[i - 1], [b, q] = points[i]; return p + ((x - a) / (b - a)) * (q - p); }
   return points.at(-1)![1];
 };
-/** Two pictures: unrelated ones sit around 0.49, the closest of hundreds around 0.8. */
-const alike = curve([[0.3, 3], [0.49, 25], [0.6, 48], [0.7, 68], [0.8, 85], [0.88, 94], [0.96, 99]]);
+/** Two pictures, without what every wallpaper shares (see center): others sit around 0.1, ones of the same kind around 0.3. */
+const alike = curve([[-0.12, 4], [0.03, 16], [0.12, 27], [0.2, 40], [0.3, 57], [0.42, 74], [0.55, 87], [0.7, 95], [0.9, 99]]);
+
+/** All pictures look somewhat alike to the model. Taking the average wallpaper away leaves what sets one apart. */
+export function center(v: Vec, average: Vec): Float32Array {
+  const c = Float32Array.from(v, (x, i) => x - average[i]), n = Math.sqrt(dot(c, c)) || 1;
+  return c.map((x) => x / n);
+}
 /** A picture and a category, over how well it fits categories in general: others sit around 0, its own around 0.05. */
 const fits = curve([[-0.05, 4], [-0.01, 22], [0.02, 45], [0.05, 70], [0.075, 84], [0.11, 95], [0.14, 98]]);
 
-export interface Taste { favorites: Vec[]; passed: Vec[]; interests: { id: string; v: Vec; kind?: string; oled?: boolean }[]; all: Vec[] }
+/** Favorites and passed ones are centered; categories are as they come. */
+export interface Taste { average: Vec; favorites: Vec[]; passed: Vec[]; interests: { id: string; v: Vec; kind?: string; oled?: boolean }[]; all: Vec[] }
 
 /** 1 to 99. `category` is Wallhaven's own (anime, people…); `found` the categories whose search it came from. */
 export function match(l: Look, t: Taste, category = "", found?: Set<string>): number | null {
   if (!l.v || (!t.favorites.length && !t.interests.length)) return null;
-  const v = l.v, parts: number[] = [];
+  const v = l.v, c = center(v, t.average), parts: number[] = [];
   if (t.favorites.length) {
-    const near = t.favorites.map((f) => dot(v, f)).sort((a, b) => b - a).slice(0, 3);
-    parts.push(0.75 * alike(near[0]) + 0.25 * alike(near.reduce((a, b) => a + b, 0) / near.length));
+    const near = t.favorites.map((f) => dot(c, f)).sort((a, b) => b - a).slice(0, 3);
+    if (near[0] > 0.97) parts.push(99); // one of them, or as good as
+    // The more favorites, the likelier that something is a bit like one of them by chance.
+    else parts.push(alike(0.4 * near[0] + 0.6 * (near.reduce((a, b) => a + b, 0) / near.length) - 0.05 * Math.log2(t.favorites.length / 5)));
   }
   if (t.interests.length) {
     const usual = t.all.reduce((s, c) => s + dot(v, c), 0) / t.all.length;
@@ -42,7 +51,7 @@ export function match(l: Look, t: Taste, category = "", found?: Set<string>): nu
   }
   const best = Math.max(...parts);
   let p = parts.length === 1 ? best : 0.75 * best + 0.25 * Math.min(...parts);
-  if (t.passed.length) p -= 180 * Math.max(0, Math.max(...t.passed.map((d) => dot(v, d))) - 0.72);
+  if (t.passed.length) p -= 110 * Math.max(0, Math.max(...t.passed.map((d) => dot(c, d))) - 0.45);
   return Math.round(Math.max(1, Math.min(99, p)));
 }
 

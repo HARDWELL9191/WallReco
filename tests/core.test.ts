@@ -22,12 +22,13 @@ test("categories have their own names", () => {
 });
 const unit = (...v: number[]) => { const n = Math.hypot(...v); return v.map((x) => x / n); };
 const look = (v: number[], black = 0.1, light = 90) => ({ v, black, light });
-const taste = (t: Partial<Taste>): Taste => ({ favorites: [], passed: [], interests: [], all: [unit(1, 1, 1)], ...t });
+const taste = (t: Partial<Taste>): Taste => ({ average: [0, 0, 0], favorites: [], passed: [], interests: [], all: [unit(1, 1, 1)], ...t });
 test("closer to a favorite is a bigger match, close to a passed one a smaller one", () => {
   const t = taste({ favorites: [unit(1, 0, 0)] });
   const at = [unit(1, 0.1, 0), unit(1, 0.9, 0), unit(1, 2, 0), unit(0, 1, 0)].map((v) => match(look(v), t)!);
   assert.ok(at[0] > at[1] && at[1] > at[2] && at[2] > at[3], String(at));
   assert.equal(at[0], 99);
+  assert.equal(match(look(unit(1, 0, 0)), t), 99);
   assert.ok(match(look(unit(1, 0.9, 0)), { ...t, passed: [unit(1, 0.9, 0)] })! < at[1] - 20);
   assert.equal(match(look(unit(1, 0, 0)), taste({})), null);
 });

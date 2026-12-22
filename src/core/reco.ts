@@ -5,7 +5,7 @@
 import { CATEGORIES, categoryById, combine } from "./categories";
 import packed from "./category-vectors.json" with { type: "json" };
 import { native } from "./native";
-import { forOled, type Look, match, mix, type Taste, unpack, type Vec } from "./rank";
+import { center, forOled, type Look, match, mix, type Taste, unpack, type Vec } from "./rank";
 import { message, store } from "./store";
 import { type Query, search, setDarkOnly, type Wallpaper } from "./wallhaven";
 
@@ -14,6 +14,8 @@ interface Source { id: string; query: Omit<Query, "ratio" | "min">; page: number
 
 const SHOW = 24;
 const words = new Map(Object.entries(packed as Record<string, string>).map(([id, t]) => [id, unpack(t)]));
+/** The average of many real wallpapers (saved at unit length; this is how long it was). */
+const average = words.get("_average")!.map((x) => x * 0.7155);
 const allWords = CATEGORIES.flatMap((c) => words.get(c.id) ?? []) as unknown as Vec[];
 
 class Reco {
@@ -82,11 +84,11 @@ class Reco {
     const key = JSON.stringify([store.settings.interests, liked.map((w) => w.id), passed.map((w) => w.id)]);
     if (this.#taste && key === this.#tasteKey) return this.#taste;
     await this.look([...liked, ...passed]).catch(() => {});
-    const seen = (l: Wallpaper[]) => l.map((w) => this.#looks.get(w.id)?.v).filter((v): v is Vec => !!v);
+    const seen = (l: Wallpaper[]) => l.map((w) => this.#looks.get(w.id)?.v).filter((v): v is Vec => !!v).map((v) => center(v, average));
     this.matches.clear();
     this.#tasteKey = key;
     return this.#taste = {
-      favorites: seen(liked), passed: seen(passed), all: allWords,
+      average, favorites: seen(liked), passed: seen(passed), all: allWords,
       interests: (store.settings.interests ?? []).flatMap((id) => { const c = categoryById(id), v = words.get(id); return c && v ? [{ id, v, kind: c.q ? undefined : c.kind, oled: c.dark }] : []; }),
     };
   }
