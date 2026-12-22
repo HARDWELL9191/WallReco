@@ -36,7 +36,7 @@ export interface Native {
   openFolder(dir: string | null): Promise<void>;
   pickFolder(): Promise<string | null>;
   openUrl(url: string): Promise<void>;
-  fullscreen(on: boolean): Promise<void>;
+  fullscreen(on: boolean, way: number): Promise<void>;
   updateCheck(): Promise<{ version: string } | null>;
   updateInstall(): Promise<void>;
   stateLoad(): Promise<string | null>;
@@ -68,7 +68,7 @@ export const native: Native = {
   openFolder: (dir) => invoke("open_folder", { dir }),
   pickFolder: () => open({ directory: true, title: "Where wallpapers are saved" }) as Promise<string | null>,
   openUrl: (url) => openUrl(url),
-  fullscreen: (on) => invoke("full_screen", { on }),
+  fullscreen: (on, way) => invoke("full_screen", { on, way }),
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   stateLoad: () => invoke("state_load"),

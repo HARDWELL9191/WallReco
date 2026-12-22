@@ -100,12 +100,17 @@ fn startup_default(app: &AppHandle, data: &Path) {
     }
 }
 
-/// Full screen for the viewer.
+/// Full screen for the viewer. `way`: how it's shown on Windows with an AMD card (see amd.rs).
 #[tauri::command]
-async fn full_screen(window: tauri::WebviewWindow, on: bool) -> Res<()> {
+async fn full_screen(window: tauri::WebviewWindow, on: bool, way: u8) -> Res<()> {
     #[cfg(windows)]
-    if !on {
-        let _ = window.run_on_main_thread(amd::leave);
+    if !on && amd::present() {
+        let w = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(h) = w.hwnd() {
+                amd::leave(h.0 as _);
+            }
+        });
     }
     window.set_fullscreen(on).map_err(|e| e.to_string())?;
     #[cfg(windows)]
@@ -113,10 +118,12 @@ async fn full_screen(window: tauri::WebviewWindow, on: bool) -> Res<()> {
         let w = window.clone();
         let _ = window.run_on_main_thread(move || {
             if let (Ok(true), Ok(Some(m)), Ok(h)) = (w.is_fullscreen(), w.current_monitor(), w.hwnd()) {
-                amd::enter(h.0 as _, m.position().x, m.position().y, m.size().width as i32, m.size().height as i32);
+                amd::enter(h.0 as _, m.position().x, m.position().y, m.size().width as i32, m.size().height as i32, way);
             }
         });
     }
+    #[cfg(not(windows))]
+    let _ = way;
     Ok(())
 }
 

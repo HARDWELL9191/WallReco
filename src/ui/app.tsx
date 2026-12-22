@@ -164,7 +164,7 @@ const fullscreen = (on: boolean) => new Promise<void>((done) => {
   const go = () => { clearTimeout(t); window.removeEventListener("resize", go); requestAnimationFrame(() => done()); };
   const t = setTimeout(go, 180);
   window.addEventListener("resize", go);
-  void native.fullscreen(on).catch(go);
+  void native.fullscreen(on, store.settings.fullscreenWay).catch(go);
 });
 
 function Viewer() {
@@ -215,9 +215,14 @@ function Viewer() {
       back.current!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, fill: "both" });
       wait.forEach((a) => a.cancel());
     });
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); void close(); } };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); void close(); }
+      // 1 to 4: other ways to show full screen, for the pointer that sticks on AMD cards (amd.rs). Remembered.
+      const way = "1234".indexOf(e.key) + 1;
+      if (e.key.length === 1 && way && /Windows/.test(navigator.userAgent)) { store.set("fullscreenWay", way); void native.fullscreen(true, way).catch(() => {}); store.toast(`Full screen method ${way}`); }
+    };
     window.addEventListener("keydown", esc, true);
-    return () => { window.removeEventListener("keydown", esc, true); if (!closing.current) void native.fullscreen(false).catch(() => {}); };
+    return () => { window.removeEventListener("keydown", esc, true); if (!closing.current) void native.fullscreen(false, 0).catch(() => {}); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = s.busy.get(w.id);
   const ratio = w.dimension_x / w.dimension_y;
