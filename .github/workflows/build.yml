@@ -114,24 +114,35 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $p = Start-Process src-tauri/target/release/wallreco.exe -PassThru
-          Start-Sleep 15
-          if ($p.HasExited) { Write-Host "::error::The app closed by itself (code $($p.ExitCode))"; exit 1 }
-          # Closing leaves a small copy in the tray; starting it again opens the window there.
-          $full = (Get-Process wallreco, msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+          $env:WALLRECO_TRACE = "$env:RUNNER_TEMP\trace.txt"
           $data = "$env:APPDATA\com.tim.wallreco"
-          foreach ($round in 1..4) {
-            $p.Refresh(); $old = $p.Id; $asked = $p.CloseMainWindow(); Start-Sleep 15
-            $t = @(Get-CimInstance Win32_Process -Filter "Name='wallreco.exe'")
-            if ($t.Count -ne 1 -or $t[0].ProcessId -eq $old -or $t[0].CommandLine -notmatch '--tray') {
-              $crash = (Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error' } -MaxEvents 2 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message -replace '\s+', ' ' }) -join ' | '
-              Write-Host "::error::Round ${round}: closing didn't leave one copy in the tray. Asked: $asked, was $old, now $($t.Count): $(($t | ForEach-Object { "$($_.ProcessId) from $($_.ParentProcessId) $($_.CommandLine)" }) -join '; '). Note: $(Get-Content "$data\tray-problem.txt" -ErrorAction SilentlyContinue). Crashes: $crash"; exit 1
+          # Closing leaves a small copy in the tray; starting it again opens the window there. The first
+          # time it's closed the moment it shows up, on a machine that never ran it: the slowest start.
+          function Ready($id) { foreach ($i in 1..240) { $x = Get-Process -Id $id -ErrorAction SilentlyContinue; if (-not $x -or $x.MainWindowHandle -ne 0) { return $x }; Start-Sleep -Milliseconds 250 } }
+          function Trace { (Get-Content $env:WALLRECO_TRACE -ErrorAction SilentlyContinue | ForEach-Object { $a = $_ -split ' ', 3; "$([long]$a[0] % 1000000) $($a[1]) $($a[2])" }) -join ' | ' }
+          $begin = Get-Date
+          $p = Ready (Start-Process src-tauri/target/release/wallreco.exe -PassThru).Id
+          if (-not $p -or $p.MainWindowHandle -eq 0) { Write-Host "::error::The window never came. $(Trace)"; exit 1 }
+          $first = ((Get-Date) - $begin).TotalSeconds
+          $slowest = 0
+          foreach ($round in 1..5) {
+            $old = $p.Id; $begin = Get-Date; [void]$p.CloseMainWindow()
+            foreach ($i in 1..80) {
+              Start-Sleep -Milliseconds 250
+              $t = @(Get-CimInstance Win32_Process -Filter "Name='wallreco.exe'")
+              if ($t.Count -eq 1 -and $t[0].ProcessId -ne $old -and $t[0].CommandLine -match '--tray') { break }
             }
-            if ($round -lt 4) {
-              Start-Process src-tauri/target/release/wallreco.exe; Start-Sleep 10; $p = Get-Process -Id $t[0].ProcessId
+            $slowest = [math]::Max($slowest, ((Get-Date) - $begin).TotalSeconds)
+            if ($t.Count -ne 1 -or $t[0].ProcessId -eq $old -or $t[0].CommandLine -notmatch '--tray') { Write-Host "::error::Round ${round}: closing didn't leave one copy in the tray (was $old, now: $(($t | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }) -join '; ')). $(Trace)"; exit 1 }
+            if ($round -lt 5) {
+              Start-Process src-tauri/target/release/wallreco.exe; Start-Sleep 1
+              $p = Ready $t[0].ProcessId
+              if (-not $p -or $p.MainWindowHandle -eq 0) { Write-Host "::error::Round ${round}: starting it again didn't open the window. $(Trace)"; exit 1 }
+              # At once again, then with the page up.
+              if ($round -gt 1) { Start-Sleep 12; $full = (Get-Process wallreco, msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB }
             }
           }
-          if (Test-Path "$data\tray-problem.txt") { Write-Host "::warning::The tray copy needed more than one try: $(Get-Content "$data\tray-problem.txt")" }
+          Start-Sleep 3
           $small = (Get-Process -Id $t[0].ProcessId).PrivateMemorySize64 / 1MB
           $web = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'wallreco' }).Count
           if ($web -ne 0) { Write-Host "::error::$web web view processes are still there in the tray"; exit 1 }
@@ -140,7 +151,16 @@ jobs:
           Start-Process src-tauri/target/release/wallreco.exe; Start-Sleep 12
           $w = @(Get-Process wallreco)
           if ($w.Count -ne 1 -or $w[0].Id -ne $t[0].ProcessId -or $w[0].MainWindowHandle -eq 0) { Write-Host "::error::Starting it again didn't open the window"; exit 1 }
-          Write-Host ("::notice::Starts, closes to the tray ({0:N0} MB with the window, {1:N0} MB in the tray), opens again; starts with Windows: $run" -f $full, $small)
+          Write-Host ("::notice::First window after {2:N1} s, closes to the tray in {3:N1} s at most ({0:N0} MB with the window, {1:N0} MB in the tray), opens again; starts with Windows: $run" -f $full, $small, $first, $slowest)
+          # The web engine dies under it: the window comes back by itself, with a page in it.
+          $old = $w[0].Id
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          $begin = Get-Date; $back = $null
+          foreach ($i in 1..120) { Start-Sleep -Milliseconds 250; $back = @(Get-Process wallreco -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $old -and $_.MainWindowHandle -ne 0 })[0]; if ($back) { break } }
+          $took = ((Get-Date) - $begin).TotalSeconds; Start-Sleep 5
+          $n = @(Get-Process wallreco -ErrorAction SilentlyContinue).Count; $v = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count
+          if (-not $back -or $n -ne 1 -or $v -lt 3) { Write-Host "::error::The web engine died and the window didn't come back ($n copies, $v engine processes). $(Trace)"; exit 1 }
+          Write-Host ("::notice::Web engine killed: the window was back after {0:N1} s" -f $took)
           Stop-Process -Name wallreco -Force; Start-Sleep 3
           # The way it runs on AMD cards (see src-tauri/src/amd.rs): still draws, and what full screen covers.
           Add-Type -AssemblyName System.Drawing, System.Windows.Forms

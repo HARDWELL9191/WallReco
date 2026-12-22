@@ -24,7 +24,7 @@ export function DetailPage({ hint }: { hint: Wallpaper }) {
   return (
     <div className="page">
       <button className="glass-button back-top" onClick={() => s.pop()}><Icon name="chevronLeft" size={16} /> Back</button>
-      <button className="stage" style={{ aspectRatio: `${w.dimension_x} / ${w.dimension_y}`, background: w.colors[0] }} onClick={view} aria-label="View full screen">
+      <button className="stage" data-id={w.id} style={{ aspectRatio: `${w.dimension_x} / ${w.dimension_y}`, background: w.colors[0] }} onClick={view} aria-label="View full screen">
         <img className="stage-thumb" src={w.thumbs.original} alt="" />
         <img className={`stage-full ${loaded ? "loaded" : ""}`} src={w.path} alt="" onLoad={() => setLoaded(true)} />
         <span className="stage-hint"><Icon name="expand" size={17} /> Full screen</span>

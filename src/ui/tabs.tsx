@@ -45,6 +45,8 @@ export function Tabs() {
       setDrag({ from: i, to: i, dy: 0, step: b.offsetTop - a.offsetTop, settling: false });
     }, HOLD);
     press.current = p;
+    // Let go somewhere else before it lifted: nothing to lift any more.
+    window.addEventListener("pointerup", () => { if (!p.lifted) { clearTimeout(p.timer); if (press.current === p) press.current = null; } }, { once: true });
   };
   const move = (e: RPointerEvent) => {
     const p = press.current;
@@ -71,6 +73,7 @@ export function Tabs() {
       const d = now.current;
       if (d && d.to !== d.from) s.set("tabs", moved(order, d.from, d.to));
       setDrag(null);
+      noClick.current = false;
     }), SETTLE);
   };
 

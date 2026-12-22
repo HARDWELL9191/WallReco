@@ -103,6 +103,8 @@ pub struct Engine {
     hardware: Mutex<Hardware>,
     model: Mutex<Option<Result<Loaded, String>>>,
     status: Mutex<Status>,
+    /// How often a running model stopped working.
+    lost: std::sync::atomic::AtomicU32,
     /// Read the first time it's needed (in the tray, never).
     store: OnceLock<Mutex<VectorStore>>,
 }
@@ -122,6 +124,7 @@ impl Engine {
             runtime: OnceLock::new(),
             hardware: Mutex::new(Hardware::Auto),
             model: Mutex::new(None),
+            lost: Default::default(),
             store: OnceLock::new(),
         }
     }
@@ -209,14 +212,24 @@ impl Engine {
             return Ok(HashMap::new());
         }
         let mut guard = self.loaded()?;
-        let loaded = match guard.as_mut().unwrap() {
-            Ok(l) => l,
-            Err(e) => return Err(e.clone()),
-        };
+        if let Err(e) = guard.as_ref().unwrap() {
+            return Err(e.clone());
+        }
         let mut fresh = Vec::new();
         for (id, p) in pictures {
             let shade = [p.black, p.white, p.light];
-            let mut v = embed(loaded, p.pixels)?;
+            let Some(Ok(loaded)) = guard.as_mut() else { break };
+            let mut v = match embed(loaded, p.pixels) {
+                Ok(v) => v,
+                Err(e) => {
+                    // The hardware went away under it (a graphics driver restarting): start fresh next
+                    // time, but not forever.
+                    if self.lost.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 3 {
+                        *guard = None;
+                    }
+                    return Err(e);
+                }
+            };
             v.extend(shade);
             fresh.push((id, v));
         }

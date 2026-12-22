@@ -9,8 +9,7 @@ use std::sync::OnceLock;
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP};
 use windows_sys::Win32::System::SystemServices::SS_BLACKRECT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, LWA_ALPHA, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, SetLayeredWindowAttributes, ShowWindow, LWA_ALPHA, SW_SHOWNOACTIVATE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 /// A screen is connected to an AMD card. (WALLRECO_AMD=1: as if, for the build's check.)
@@ -34,30 +33,9 @@ pub fn present() -> bool {
 
 static VEIL: AtomicIsize = AtomicIsize::new(0);
 
-/// How full screen is shown. The keys 1 to 4 there try the others, until it's clear which one the
-/// driver leaves alone.
-/// 1: just the window. 2: the see-through layer. 3: the window itself a touch see-through.
-/// 4: one row short of the screen, above the taskbar.
-pub fn enter(window: isize, x: i32, y: i32, width: i32, height: i32, way: u8) {
-    leave(window);
-    match way {
-        2 => veil(window, x, y, width, height),
-        3 => unsafe {
-            SetWindowLongPtrW(window as _, GWL_EXSTYLE, GetWindowLongPtrW(window as _, GWL_EXSTYLE) | WS_EX_LAYERED as isize);
-            SetLayeredWindowAttributes(window as _, 0, 254, LWA_ALPHA);
-        },
-        4 => unsafe {
-            SetWindowPos(window as _, HWND_TOPMOST, x, y, width, height - 1, SWP_NOACTIVATE | SWP_NOSENDCHANGING);
-        },
-        _ => {}
-    }
-    if way != 4 {
-        unsafe { SetWindowPos(window as _, std::ptr::null_mut(), x, y, width, height, SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_NOZORDER) };
-    }
-}
-
 /// Over the whole screen, at 1/255 black. It belongs to `window`, so it goes wherever that goes.
-fn veil(window: isize, x: i32, y: i32, width: i32, height: i32) {
+pub fn enter(window: isize, x: i32, y: i32, width: i32, height: i32) {
+    leave();
     let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
     unsafe {
         let veil = CreateWindowExW(
@@ -72,15 +50,7 @@ fn veil(window: isize, x: i32, y: i32, width: i32, height: i32) {
     }
 }
 
-/// Back to a plain window.
-pub fn leave(window: isize) {
-    unsafe {
-        let style = GetWindowLongPtrW(window as _, GWL_EXSTYLE);
-        if style & WS_EX_LAYERED as isize != 0 {
-            SetWindowLongPtrW(window as _, GWL_EXSTYLE, style & !(WS_EX_LAYERED as isize));
-        }
-        SetWindowPos(window as _, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOSENDCHANGING);
-    }
+pub fn leave() {
     let veil = VEIL.swap(0, SeqCst);
     if veil != 0 {
         unsafe { DestroyWindow(veil as _) };

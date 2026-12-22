@@ -137,7 +137,9 @@ pub async fn install(app: tauri::AppHandle, update: Update, progress: impl Fn(u6
     {
         let image = std::env::var_os("APPIMAGE").ok_or("Updates work in the AppImage. This copy isn't one.")?;
         replace(&update, Path::new(&image), progress).await?;
-        app.restart()
+        // (Tauri's own restart would repeat this start's "--tray", and come back without a window.)
+        crate::tray::start_over(&app).await;
+        Ok(())
     }
 }
 

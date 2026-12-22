@@ -347,34 +347,56 @@ pub fn tell(app: &AppHandle) {
     let _ = app.emit("switched", app.state::<Switcher>().status());
 }
 
+struct Retry {
+    wait: u64,
+    at: Instant,
+}
+impl Retry {
+    fn new() -> Self {
+        Retry { wait: 60, at: Instant::now() }
+    }
+    fn now(&self) -> bool {
+        Instant::now() >= self.at
+    }
+    fn went(&mut self, well: bool) {
+        if well {
+            *self = Self::new();
+        } else {
+            self.at = Instant::now() + Duration::from_secs(self.wait);
+            self.wait = (self.wait * 2).min(1800);
+        }
+    }
+}
+
 pub fn watch(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let s = app.state::<Switcher>();
         s.began();
-        // After something fails: a minute, then twice as long each time, up to half an hour.
-        let (mut wait, mut again) = (60, Instant::now());
+        // After something fails: a minute, then twice as long each time, up to half an hour. Getting the
+        // next one ready waits on its own, so it never holds up a change that's due.
+        let (mut change_retry, mut ready_retry) = (Retry::new(), Retry::new());
         loop {
             let (on, every) = {
                 let c = s.config.lock().unwrap();
                 (c.on, c.every)
             };
-            if on && Instant::now() >= again {
+            if on {
                 let last = s.state.lock().unwrap().last;
                 let changed = match due(now(), last, every) {
-                    Due::No => Ok(true),
-                    Due::ClockMovedBack => Ok(false),
-                    Due::Yes => change(&app).await,
+                    Due::ClockMovedBack => Some(Ok(false)),
+                    Due::Yes if change_retry.now() => Some(change(&app).await),
+                    _ => None,
                 };
-                // The clock moved, or there's only the one that's on already: a new interval from here.
-                if changed == Ok(false) {
-                    s.change(|s| s.last = now());
-                    tell(&app);
+                if let Some(changed) = changed {
+                    change_retry.went(changed.is_ok());
+                    // The clock moved, or there's only the one that's on already: a new interval from here.
+                    if changed == Ok(false) {
+                        s.change(|s| s.last = now());
+                        tell(&app);
+                    }
                 }
-                if changed.is_ok() && s.prepare(&app.state::<Wallhaven>()).await.is_ok() {
-                    wait = 60;
-                } else {
-                    again = Instant::now() + Duration::from_secs(wait);
-                    wait = (wait * 2).min(1800);
+                if ready_retry.now() {
+                    ready_retry.went(s.prepare(&app.state::<Wallhaven>()).await.is_ok());
                 }
             }
             tokio::time::sleep(LOOK).await;

@@ -26,9 +26,11 @@ class Syncer {
   }
   /** Before the window closes: sends what hasn't gone out yet. */
   async finish() {
-    if (!this.login || !this.#waiting) return;
+    if (!this.login) return;
+    // One that's under way gets to finish (the window waits a few seconds at most).
+    for (let i = 0; this.busy && i < 60; i++) await new Promise((r) => setTimeout(r, 100));
     clearTimeout(this.#timer);
-    await this.now();
+    if (this.#waiting || this.#again) { this.#again = false; await this.now(); }
   }
   soon(ms: number) { if (!this.login) return; clearTimeout(this.#timer); this.#waiting = true; this.#timer = window.setTimeout(() => void this.now(), ms); }
 

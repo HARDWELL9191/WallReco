@@ -8,6 +8,8 @@ use std::path::PathBuf;
 
 const MAGIC: &[u8; 4] = b"ATW1";
 const MAX_CACHED: usize = 6000;
+/// Down to this many when it's full, so the file isn't written anew for every few pictures.
+const KEEP: usize = 5000;
 
 pub struct VectorStore {
     path: PathBuf,
@@ -20,6 +22,7 @@ impl VectorStore {
     pub fn open(path: PathBuf) -> Self {
         let mut s = Self { path, dim: 0, vectors: HashMap::new(), records_on_disk: 0 };
         if let Ok(bytes) = fs::read(&s.path) {
+            let mut whole = false;
             if bytes.len() >= 8 && &bytes[0..4] == MAGIC {
                 let dim = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
                 let stride = 8 + dim * 4;
@@ -36,6 +39,16 @@ impl VectorStore {
                         s.records_on_disk += 1;
                         off += stride;
                     }
+                    whole = off == bytes.len();
+                }
+            }
+            // Cut off while it was being written: anything added after that would be read shifted.
+            if !whole {
+                if s.vectors.is_empty() {
+                    s.dim = 0;
+                    let _ = fs::remove_file(&s.path);
+                } else {
+                    s.compact();
                 }
             }
         }
@@ -59,8 +72,8 @@ impl VectorStore {
             }
         }
         if self.vectors.len() > MAX_CACHED {
-            let extra = self.vectors.len() - MAX_CACHED;
-            let drop: Vec<i64> = self.vectors.keys().take(extra).copied().collect();
+            let extra = self.vectors.len() - KEEP;
+            let drop: Vec<i64> = self.vectors.keys().filter(|k| !fresh.iter().any(|f| f.0 == **k)).take(extra).copied().collect();
             for id in drop {
                 self.vectors.remove(&id);
             }
@@ -142,6 +155,17 @@ mod tests {
         let r = VectorStore::open(path);
         assert_eq!(r.get(1), Some(&[199.0f32, 0.0][..]));
         assert!(r.records_on_disk < 100, "compacted");
+        // Cut off in the middle of a record, then written to again.
+        let path = dir.join("cut.bin");
+        VectorStore::open(path.clone()).append(&[(1, vec![1.0, 2.0]), (2, vec![3.0, 4.0])]);
+        let bytes = fs::read(&path).unwrap();
+        fs::write(&path, &bytes[..bytes.len() - 5]).unwrap();
+        VectorStore::open(path.clone()).append(&[(3, vec![5.0, 6.0])]);
+        let r = VectorStore::open(path.clone());
+        assert_eq!((r.get(1), r.get(2), r.get(3)), (Some(&[1.0f32, 2.0][..]), None, Some(&[5.0f32, 6.0][..])));
+        fs::write(&path, b"junk").unwrap();
+        VectorStore::open(path.clone()).append(&[(4, vec![7.0, 8.0])]);
+        assert_eq!(VectorStore::open(path).get(4), Some(&[7.0f32, 8.0][..]));
         let _ = fs::remove_dir_all(&dir);
     }
 }

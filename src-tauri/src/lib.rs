@@ -5,6 +5,7 @@ pub mod ai;
 #[cfg(windows)]
 mod amd;
 pub mod update;
+mod recovery;
 mod secure;
 mod switch;
 mod sync;
@@ -100,17 +101,12 @@ fn startup_default(app: &AppHandle, data: &Path) {
     }
 }
 
-/// Full screen for the viewer. `way`: how it's shown on Windows with an AMD card (see amd.rs).
+/// Full screen for the viewer.
 #[tauri::command]
-async fn full_screen(window: tauri::WebviewWindow, on: bool, way: u8) -> Res<()> {
+async fn full_screen(window: tauri::WebviewWindow, on: bool) -> Res<()> {
     #[cfg(windows)]
-    if !on && amd::present() {
-        let w = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            if let Ok(h) = w.hwnd() {
-                amd::leave(h.0 as _);
-            }
-        });
+    if !on {
+        let _ = window.run_on_main_thread(amd::leave);
     }
     window.set_fullscreen(on).map_err(|e| e.to_string())?;
     #[cfg(windows)]
@@ -118,12 +114,10 @@ async fn full_screen(window: tauri::WebviewWindow, on: bool, way: u8) -> Res<()>
         let w = window.clone();
         let _ = window.run_on_main_thread(move || {
             if let (Ok(true), Ok(Some(m)), Ok(h)) = (w.is_fullscreen(), w.current_monitor(), w.hwnd()) {
-                amd::enter(h.0 as _, m.position().x, m.position().y, m.size().width as i32, m.size().height as i32, way);
+                amd::enter(h.0 as _, m.position().x, m.position().y, m.size().width as i32, m.size().height as i32);
             }
         });
     }
-    #[cfg(not(windows))]
-    let _ = way;
     Ok(())
 }
 
@@ -290,7 +284,7 @@ fn state_file(app: &AppHandle) -> Res<PathBuf> {
 
 #[tauri::command]
 fn state_load(app: AppHandle) -> Res<Option<String>> {
-    tray::trace("page loading its data");
+    tray::page_up(&app);
     match std::fs::read_to_string(state_file(&app)?) {
         Ok(s) => Ok(Some(s)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -304,7 +298,13 @@ fn state_save(app: AppHandle, data: String) -> Res<()> {
     app.state::<switch::Switcher>().saved(&data);
     let file = state_file(&app)?;
     let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
+    // On the disk for real before it takes the old one's place, or a power cut could leave it empty.
+    let write = || -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut f, data.as_bytes())?;
+        f.sync_all()
+    };
+    write().map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
 }
 
@@ -341,6 +341,7 @@ pub fn run() {
                 tray::window(app.handle())?;
             }
             tray::trace("window and tray up");
+            recovery::say_up(&app.path().app_data_dir()?);
             switch::watch(app.handle().clone());
             Ok(())
         })

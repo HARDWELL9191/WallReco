@@ -146,7 +146,7 @@ function CardMenu() {
 
 /** The wallpaper as it would look on the desktop: the whole screen, nothing on top but a small bar. */
 /** The picture on the page, if it's in view: where full screen grows out of and shrinks back into. */
-const stageRect = () => [...document.querySelectorAll(".stage")].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0);
+const stageRect = (id: string) => [...document.querySelectorAll(`.stage[data-id="${id}"]`)].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0);
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Switches the window's full screen and waits until the page has its new size (or that takes too long). */
@@ -154,7 +154,7 @@ const fullscreen = (on: boolean) => new Promise<void>((done) => {
   const go = () => { clearTimeout(t); window.removeEventListener("resize", go); requestAnimationFrame(() => done()); };
   const t = setTimeout(go, 180);
   window.addEventListener("resize", go);
-  void native.fullscreen(on, store.settings.fullscreenWay).catch(go);
+  void native.fullscreen(on).catch(go);
 });
 
 function Viewer() {
@@ -187,7 +187,7 @@ function Viewer() {
     closing.current = true;
     bar.current?.animate([{ opacity: 0 }], { duration: 120, fill: "both" });
     await fullscreen(false);
-    const r = stageRect();
+    const r = stageRect(w.id);
     if (frame.current && !still()) {
       back.current?.animate([{ opacity: 0 }], { duration: 280, fill: "both" });
       await frame.current.animate(r ? [FULL, over(r)] : [{ opacity: 1 }, { opacity: 0 }], { duration: 300, ...ease }).finished.catch(() => {});
@@ -196,7 +196,7 @@ function Viewer() {
     store.notify();
   };
   useLayoutEffect(() => {
-    const r = stageRect();
+    const r = stageRect(w.id);
     // Lies over the picture on the page first, then grows from there.
     const wait = r && !still() ? [frame.current!.animate([over(r), over(r)], { duration: 1, fill: "both" }), back.current!.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 1, fill: "both" })] : [];
     void fullscreen(true).then(() => {
@@ -205,14 +205,9 @@ function Viewer() {
       back.current!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, fill: "both" });
       wait.forEach((a) => a.cancel());
     });
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.stopPropagation(); void close(); }
-      // 1 to 4: other ways to show full screen, for the pointer that sticks on AMD cards (amd.rs). Remembered.
-      const way = "1234".indexOf(e.key) + 1;
-      if (e.key.length === 1 && way && /Windows/.test(navigator.userAgent)) { store.set("fullscreenWay", way); void native.fullscreen(true, way).catch(() => {}); store.toast(`Full screen method ${way}`); }
-    };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); void close(); } };
     window.addEventListener("keydown", esc, true);
-    return () => { window.removeEventListener("keydown", esc, true); if (!closing.current) void native.fullscreen(false, 0).catch(() => {}); };
+    return () => { window.removeEventListener("keydown", esc, true); if (!closing.current) void native.fullscreen(false).catch(() => {}); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = s.busy.get(w.id);
   const ratio = w.dimension_x / w.dimension_y;
@@ -249,7 +244,7 @@ function Toasts() {
   );
 }
 
-class Guard extends Component<{ children: ReactNode }, { error: Error | null }> {
+export class Guard extends Component<{ children: ReactNode }, { error: Error | null }> {
   state: { error: Error | null } = { error: null };
   static getDerivedStateFromError(error: Error) { return { error }; }
   render() {

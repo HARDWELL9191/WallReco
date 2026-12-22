@@ -6,7 +6,7 @@ import { store } from "./core/store";
 import { syncer } from "./core/sync";
 import { updater } from "./core/updater";
 import { setGet } from "./core/wallhaven";
-import { App } from "./ui/app";
+import { App, Guard } from "./ui/app";
 import "@fontsource-variable/inter";
 import "./styles.css";
 
@@ -37,6 +37,6 @@ window.addEventListener("pointermove", (e) => {
 
 await store.load();
 void native.aiSetHardware(store.settings.aiHardware).catch(() => {});
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<Guard><App /></Guard>);
 updater.watch();
 void syncer.begin();
