@@ -78,7 +78,7 @@ export const mock: Native = {
   async startupSet(on) { sessionStorage.setItem("startup", on ? "on" : "off"); }, async closed() {},
   async defaultDir() { return "/home/tim/Pictures/WallReco"; },
   async filesExist(p) { return p.map((x) => files.has(x)); },
-  async openFolder() {}, async pickFolder() { return "/home/tim/Walls"; }, async openUrl() {}, async fullscreen() {},
+  async openFolder() {}, async pickFolder() { return "/home/tim/Walls"; }, async openUrl() {}, async fullscreen() { return null; }, async fullscreenDone() {},
   async updateCheck() { await wait(400); return new URLSearchParams(location.search).has("update") ? { version: "1.0.99" } : null; },
   async updateInstall() { for (let i = 0; i < 10; i++) { await wait(150); (await import("../core/updater")).updater.moved(i, 10); } throw "The mock can't update"; },
   async stateLoad() { return localStorage.getItem("wallreco"); },

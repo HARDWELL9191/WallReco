@@ -2,6 +2,7 @@
 // the full-screen viewer and toasts.
 
 import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import icon from "../assets/icon.png";
 import { native } from "../core/native";
 import { type Route, store, type Tab, useStore } from "../core/store";
@@ -149,13 +150,29 @@ function CardMenu() {
 const stageRect = (id: string) => [...document.querySelectorAll(`.stage[data-id="${id}"]`)].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0);
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Switches the window's full screen and waits until the page has its new size (or that takes too long). */
-const fullscreen = (on: boolean) => new Promise<void>((done) => {
-  const go = () => { clearTimeout(t); window.removeEventListener("resize", go); requestAnimationFrame(() => done()); };
-  const t = setTimeout(go, 180);
-  window.addEventListener("resize", go);
-  void native.fullscreen(on).catch(go);
-});
+/** Goes full screen. `ready`: the page has its new size (or that takes too long). `place`: where it was
+    on the screen; that can come after `ready`. */
+function enlarge() {
+  const place = native.fullscreen(true).catch(() => null);
+  const ready = new Promise<void>((done) => {
+    const go = () => { clearTimeout(t); window.removeEventListener("resize", go); requestAnimationFrame(() => done()); };
+    const t = setTimeout(go, 180);
+    window.addEventListener("resize", go);
+  });
+  return { place, ready };
+}
+
+const frames = (n: number) => new Promise<void>((done) => { const next = () => (n-- > 0 ? requestAnimationFrame(next) : done()); next(); });
+
+/** The picture's place on the page, as it is when nothing hovers or presses it, and how far everything around it is scrolled. */
+function spot(id: string) {
+  const el = [...document.querySelectorAll<HTMLElement>(`.stage[data-id="${id}"]`)].find((e) => e.offsetWidth > 0);
+  if (!el) return null;
+  const r = el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+  const scrolled: [Element, number][] = [];
+  for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollTop) scrolled.push([p, p.scrollTop]);
+  return { rect: new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h), scrolled };
+}
 
 function Viewer() {
   const s = useStore();
@@ -182,24 +199,36 @@ function Viewer() {
   const FULL = { transform: "none", borderRadius: "0px" };
   const ease = { easing: "cubic-bezier(0.22, 0.9, 0.24, 1)", fill: "both" as const };
 
+  // How the page was before full screen: that's what closing goes back to.
+  const before = useRef<{ width: number; height: number; spot: ReturnType<typeof spot>; place: Promise<[number, number] | null> }>(null!);
+
   const close = async () => {
     if (closing.current) return;
     closing.current = true;
+    const { width, height, spot, place } = before.current;
     bar.current?.animate([{ opacity: 0 }], { duration: 120, fill: "both" });
-    await fullscreen(false);
-    const r = stageRect(w.id);
-    if (frame.current && !still()) {
-      back.current?.animate([{ opacity: 0 }], { duration: 280, fill: "both" });
-      await frame.current.animate(r ? [FULL, over(r)] : [{ opacity: 1 }, { opacity: 0 }], { duration: 300, ...ease }).finished.catch(() => {});
+    if (spot && frame.current && !still()) {
+      // Still in full screen: down to exactly where the picture is once the window's back.
+      const [x, y] = ((await place) ?? [0, 0]).map((v) => v / devicePixelRatio), r = spot.rect;
+      await frame.current.animate([FULL, over(new DOMRect(r.left + x, r.top + y, r.width, r.height))], { duration: 340, ...ease }).finished.catch(() => {});
+      await frames(1);
     }
-    store.viewer = null;
-    store.notify();
+    // From here a still picture of the screen covers the change (on Windows), until the page is done.
+    await native.fullscreen(false).catch(() => null);
+    for (let i = 0; i < 60 && (Math.abs(innerWidth - width) > 1 || Math.abs(innerHeight - height) > 1); i++) await frames(1);
+    flushSync(() => { store.viewer = null; store.notify(); });
+    spot?.scrolled.forEach(([el, top]) => { el.scrollTop = top; });
+    await frames(2);
+    void native.fullscreenDone().catch(() => {});
   };
   useLayoutEffect(() => {
     const r = stageRect(w.id);
     // Lies over the picture on the page first, then grows from there.
     const wait = r && !still() ? [frame.current!.animate([over(r), over(r)], { duration: 1, fill: "both" }), back.current!.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 1, fill: "both" })] : [];
-    void fullscreen(true).then(() => {
+    const was = { width: innerWidth, height: innerHeight, spot: spot(w.id) };
+    const { place, ready } = enlarge();
+    before.current = { ...was, place };
+    void ready.then(() => {
       if (!r || !wait.length || !frame.current) return;
       frame.current.animate([over(r), FULL], { duration: 420, ...ease });
       back.current!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, fill: "both" });
@@ -207,7 +236,7 @@ function Viewer() {
     });
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); void close(); } };
     window.addEventListener("keydown", esc, true);
-    return () => { window.removeEventListener("keydown", esc, true); if (!closing.current) void native.fullscreen(false).catch(() => {}); };
+    return () => { window.removeEventListener("keydown", esc, true); if (!closing.current) void native.fullscreen(false).then(() => native.fullscreenDone()).catch(() => {}); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = s.busy.get(w.id);
   const ratio = w.dimension_x / w.dimension_y;

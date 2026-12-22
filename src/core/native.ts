@@ -36,7 +36,10 @@ export interface Native {
   openFolder(dir: string | null): Promise<void>;
   pickFolder(): Promise<string | null>;
   openUrl(url: string): Promise<void>;
-  fullscreen(on: boolean): Promise<void>;
+  /** Going there: where the page was on the screen, in screen pixels. */
+  fullscreen(on: boolean): Promise<[number, number] | null>;
+  /** The page has its normal size and looks right again. */
+  fullscreenDone(): Promise<void>;
   updateCheck(): Promise<{ version: string } | null>;
   updateInstall(): Promise<void>;
   stateLoad(): Promise<string | null>;
@@ -69,6 +72,7 @@ export const native: Native = {
   pickFolder: () => open({ directory: true, title: "Where wallpapers are saved" }) as Promise<string | null>,
   openUrl: (url) => openUrl(url),
   fullscreen: (on) => invoke("full_screen", { on }),
+  fullscreenDone: () => invoke("full_screen_done"),
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   stateLoad: () => invoke("state_load"),

@@ -4,6 +4,8 @@
 pub mod ai;
 #[cfg(windows)]
 mod amd;
+#[cfg(windows)]
+mod curtain;
 pub mod update;
 mod recovery;
 mod secure;
@@ -101,12 +103,24 @@ fn startup_default(app: &AppHandle, data: &Path) {
     }
 }
 
-/// Full screen for the viewer.
+/// Full screen for the viewer. Going there tells where the page was on the screen (in its pixels), so the
+/// picture can shrink back to that very place. Coming back, call full_screen_done when the page is ready.
 #[tauri::command]
-async fn full_screen(window: tauri::WebviewWindow, on: bool) -> Res<()> {
+async fn full_screen(window: tauri::WebviewWindow, on: bool) -> Res<Option<(i32, i32)>> {
+    let monitor = window.current_monitor().ok().flatten();
+    let place = match (&monitor, window.inner_position()) {
+        (Some(m), Ok(p)) if on => Some((p.x - m.position().x, p.y - m.position().y)),
+        _ => None,
+    };
     #[cfg(windows)]
     if !on {
-        let _ = window.run_on_main_thread(amd::leave);
+        let app = window.app_handle().clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Some(m) = monitor {
+                curtain::close(&app, m.position().x, m.position().y, m.size().width as i32, m.size().height as i32);
+            }
+            amd::leave();
+        });
     }
     window.set_fullscreen(on).map_err(|e| e.to_string())?;
     #[cfg(windows)]
@@ -118,7 +132,15 @@ async fn full_screen(window: tauri::WebviewWindow, on: bool) -> Res<()> {
             }
         });
     }
-    Ok(())
+    Ok(place)
+}
+
+#[tauri::command]
+fn full_screen_done(app: AppHandle) {
+    #[cfg(windows)]
+    curtain::open(app);
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 /// Moves a downloaded wallpaper to the trash. Already gone counts as done.
@@ -346,7 +368,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            api_get, download, delete_file, set_wallpaper, full_screen, default_dir, files_exist, open_folder, state_load, state_save,
+            api_get, download, delete_file, set_wallpaper, full_screen, full_screen_done, default_dir, files_exist, open_folder, state_load, state_save,
             update_check, update_install, sync_who, sync_start, sync_finish, sync_pull, sync_push, sync_out, ai_look, ai_available, ai_set_hardware, ai_start,
             switch_status, switch_now, startup_get, startup_set, tray::closed
         ])
