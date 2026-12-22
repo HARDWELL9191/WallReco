@@ -554,7 +554,7 @@ html.platform-linux body, html.platform-linux h1, html.platform-linux h2, html.p
 .pick-tile.on { background: color-mix(in srgb, var(--t) 82%, #000); color: #fff; box-shadow: var(--lg-rim), 0 0 0 2px color-mix(in srgb, var(--t) 60%, white); }
 .pick-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .interests-bar { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 24px; border-radius: 999px; }
-.interests .interests-bar { background-color: color-mix(in srgb, var(--bg-2) 94%, transparent); box-shadow: var(--lg-rim), var(--lg-shadow-big); }
+.interests .panel.interests-bar { background: var(--bg-2); box-shadow: var(--lg-rim), var(--lg-shadow-big); }
 .interests-bar .muted { margin-right: 14px; font-weight: 600; white-space: nowrap; }
 
 .back-float { margin: 0 0 -60px 14px; top: 14px; }
