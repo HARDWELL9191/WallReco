@@ -1,19 +1,16 @@
-//! Works around AMD's Windows driver (since 26.9.2, github.com/GPUOpen-Drivers/AMD-Gfx-Drivers/issues/123):
-//! once a still picture covers a whole screen, the driver shows it without Windows composing it and
-//! stops updating the mouse pointer there. It stays frozen on the picture, or doesn't come back from
-//! the other screen. So on AMD cards the picture always goes through Windows' own composing.
+//! Works around AMD's Windows driver (github.com/GPUOpen-Drivers/AMD-Gfx-Drivers/issues/123): when a
+//! window alone covers a whole screen, Windows can leave its picture to the graphics card, and the
+//! driver then stops updating the mouse pointer on that screen. It stays frozen there, or doesn't come
+//! back from the other one. A second, all but invisible window on top makes Windows put the picture
+//! together itself, as it does for windows that aren't full screen. Clicks go through it.
 
 use std::sync::atomic::{AtomicIsize, Ordering::SeqCst};
 use std::sync::OnceLock;
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP};
 use windows_sys::Win32::System::SystemServices::SS_BLACKRECT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOSENDCHANGING, SWP_NOZORDER, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DestroyWindow, SetLayeredWindowAttributes, ShowWindow, LWA_ALPHA, SW_SHOWNOACTIVATE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
-
-/// Wry's own defaults (setting any replaces them), and no DirectComposition: the web page then can't
-/// be handed to the driver directly.
-pub const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-direct-composition";
 
 /// A screen is connected to an AMD card. (WALLRECO_AMD=1: as if, for the build's check.)
 pub fn present() -> bool {
@@ -34,29 +31,28 @@ pub fn present() -> bool {
     })
 }
 
-static LINE: AtomicIsize = AtomicIsize::new(0);
+static VEIL: AtomicIsize = AtomicIsize::new(0);
 
-/// Full screen, but one row short of covering it, with a black line of its own over the bottom two.
-/// The line belongs to the window, so it goes wherever that goes.
+/// Over the whole screen, at 1/255 black. It belongs to `window`, so it goes wherever that goes.
 pub fn enter(window: isize, x: i32, y: i32, width: i32, height: i32) {
     leave();
     let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
     unsafe {
-        SetWindowPos(window as _, std::ptr::null_mut(), x, y, width, height - 1, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
-        let line = CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), std::ptr::null(), WS_POPUP | SS_BLACKRECT,
-            x, y + height - 2, width, 2, window as _, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
+        let veil = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), std::ptr::null(), WS_POPUP | SS_BLACKRECT,
+            x, y, width, height, window as _, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
         );
-        if !line.is_null() {
-            ShowWindow(line, SW_SHOWNOACTIVATE);
-            LINE.store(line as isize, SeqCst);
+        if !veil.is_null() {
+            SetLayeredWindowAttributes(veil, 0, 1, LWA_ALPHA);
+            ShowWindow(veil, SW_SHOWNOACTIVATE);
+            VEIL.store(veil as isize, SeqCst);
         }
     }
 }
 
 pub fn leave() {
-    let line = LINE.swap(0, SeqCst);
-    if line != 0 {
-        unsafe { DestroyWindow(line as _) };
+    let veil = VEIL.swap(0, SeqCst);
+    if veil != 0 {
+        unsafe { DestroyWindow(veil as _) };
     }
 }

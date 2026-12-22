@@ -155,7 +155,6 @@ jobs:
           '{"settings":{"interests":["nature","cars","anime"]}}' | Set-Content "$data\wallreco.json" -Encoding ascii
           $env:WALLRECO_AMD = '1'
           $p = Start-Process src-tauri/target/release/wallreco.exe -PassThru; Start-Sleep 20; $p.Refresh()
-          $flag = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'disable-direct-composition' }).Count
           [void][U]::ShowWindow($p.MainWindowHandle, 3); [void][U]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep 3
           $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           function Colors { $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $c = @{}; for ($x = 5; $x -lt $s.Width; $x += 37) { for ($y = 60; $y -lt $s.Height; $y += 29) { $c[$b.GetPixel($x, $y).ToArgb()] = 1 } }; $c.Count }
@@ -164,8 +163,8 @@ jobs:
           [U]::Click([int]($s.Width * 0.6), [int]($s.Height * 0.4)); Start-Sleep 5
           $r = New-Object U+R; [void][U]::GetWindowRect($p.MainWindowHandle, [ref]$r)
           $full1 = Colors
-          Write-Host "::notice::AMD way: $flag web view processes with the flag, $home1 colors on Home, $full1 in full screen; screen $($s.Width)x$($s.Height), window $($r.L),$($r.T) $($r.Rt - $r.L)x$($r.B - $r.T), line $([U]::Line($p.Id))"
-          if ($p.HasExited -or $flag -eq 0 -or $home1 -lt 30) { Write-Host "::error::It doesn't draw the AMD way"; exit 1 }
+          Write-Host "::notice::AMD way: $home1 colors on Home, $full1 in full screen; screen $($s.Width)x$($s.Height), window $($r.L),$($r.T) $($r.Rt - $r.L)x$($r.B - $r.T), veil $([U]::Line($p.Id))"
+          if ($p.HasExited -or $home1 -lt 30) { Write-Host "::error::It doesn't draw the AMD way"; exit 1 }
           Stop-Process -Name wallreco -Force
       - name: Collect (Linux)
         if: runner.os == 'Linux'
