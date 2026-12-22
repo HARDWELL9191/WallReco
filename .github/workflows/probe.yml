@@ -1,0 +1,8 @@
+name: probe
+on: {push: {branches: [probe2]}}
+jobs:
+  p:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: pip install -q numpy pillow onnxruntime onnx && python tools/prepare_ai.py linux-x64 >/dev/null && python p.py
