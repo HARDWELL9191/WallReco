@@ -2,6 +2,8 @@
 //! sets the desktop background, and keeps settings, favorites and downloads in one file.
 
 pub mod ai;
+#[cfg(windows)]
+mod amd;
 pub mod update;
 mod secure;
 mod switch;
@@ -98,19 +100,20 @@ fn startup_default(app: &AppHandle, data: &Path) {
     }
 }
 
-/// Full screen for the viewer. Windows shows a window that exactly fills a screen in its own way, and
-/// with two screens the mouse pointer can then freeze or vanish there. One pixel more avoids that.
+/// Full screen for the viewer.
 #[tauri::command]
 async fn full_screen(window: tauri::WebviewWindow, on: bool) -> Res<()> {
+    #[cfg(windows)]
+    if !on {
+        let _ = window.run_on_main_thread(amd::leave);
+    }
     window.set_fullscreen(on).map_err(|e| e.to_string())?;
     #[cfg(windows)]
-    if on {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOSENDCHANGING, SWP_NOZORDER};
+    if on && amd::present() {
         let w = window.clone();
         let _ = window.run_on_main_thread(move || {
             if let (Ok(true), Ok(Some(m)), Ok(h)) = (w.is_fullscreen(), w.current_monitor(), w.hwnd()) {
-                let (p, s) = (m.position(), m.size());
-                unsafe { SetWindowPos(h.0 as _, std::ptr::null_mut(), p.x, p.y, s.width as i32, s.height as i32 + 1, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING) };
+                amd::enter(h.0 as _, m.position().x, m.position().y, m.size().width as i32, m.size().height as i32);
             }
         });
     }

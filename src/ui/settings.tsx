@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { type AiHardware, native } from "../core/native";
-import { reco } from "../core/reco";
 import { message, type Unit, useStore } from "../core/store";
 import { syncer } from "../core/sync";
 import { updater } from "../core/updater";
@@ -174,7 +173,6 @@ function ForYou() {
           <button className="glass-button" onClick={() => void pick(s.settings.aiHardware)}>Test</button>
         </div>
       </Row>
-      <Row name="Not for me" detail={s.disliked.length === 1 ? "1 wallpaper passed on" : `${s.disliked.length} wallpapers passed on`}><button className="glass-button" disabled={!s.disliked.length} onClick={() => { s.forgive(); reco.rebuild(); s.toast("They can show up again", "success"); }}>Reset</button></Row>
     </Group>
   );
 }

@@ -25,7 +25,13 @@ pub struct Closing {
 }
 
 pub fn window(app: &AppHandle) -> tauri::Result<()> {
-    WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.build().map(|_| ())
+    #[allow(unused_mut)]
+    let mut window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+    #[cfg(windows)]
+    if crate::amd::present() {
+        window = window.additional_browser_args(crate::amd::BROWSER);
+    }
+    window.build().map(|_| ())
 }
 
 pub fn open(app: &AppHandle) {

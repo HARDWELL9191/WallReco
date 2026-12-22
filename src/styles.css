@@ -570,7 +570,6 @@ html.platform-linux body, html.platform-linux h1, html.platform-linux h2, html.p
 
 .viewer { position: fixed; inset: 0; z-index: 500; cursor: default; }
 .viewer-back { position: absolute; inset: 0; background: #000; }
-.viewer-redraw { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 .viewer-frame { position: absolute; inset: 0; margin: auto; overflow: hidden; will-change: transform; }
 .viewer-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .viewer-wait { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }

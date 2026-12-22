@@ -76,7 +76,7 @@ export function Match({ w, long }: { w: Wallpaper; long?: boolean }) {
 }
 
 /** Click opens it, the round button puts it on the desktop, right-click opens the menu. */
-export function WallCard({ w, width, deletable }: { w: Wallpaper; width?: number; deletable?: boolean }) {
+export function WallCard({ w, width, deletable, allowable }: { w: Wallpaper; width?: number; deletable?: boolean; allowable?: boolean }) {
   const s = useStore();
   const busy = s.busy.get(w.id);
   const ref = useMatch(w);
@@ -96,6 +96,7 @@ export function WallCard({ w, width, deletable }: { w: Wallpaper; width?: number
           <Icon name={s.isFavorite(w.id) ? "heartFill" : "heart"} size={14} />
         </button>
         {deletable && <button className="card-status card-delete" onClick={() => void s.remove(w.id)} aria-label="Delete" title="Delete"><Icon name="trash" size={15} /></button>}
+        {allowable && <button className="card-status card-delete card-allow" onClick={() => s.allow(w)} aria-label="Allow again" title="Allow again"><Icon name="undo" size={15} /></button>}
         <button className={`card-play ${busy !== undefined ? "busy" : ""}`} onClick={() => void s.apply(w)} aria-label="Set as wallpaper" title="Set as wallpaper">
           {busy !== undefined ? <Progress value={busy} size={24} /> : <Icon name="desktop" size={18} />}
         </button>

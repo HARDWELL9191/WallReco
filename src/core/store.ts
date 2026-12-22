@@ -5,7 +5,7 @@ import { type AiHardware, native, type SwitchStatus } from "./native";
 import { type Mark, merge, type Shared } from "./merge";
 import type { MinRes, Range, Ratio, Sort, Wallpaper } from "./wallhaven";
 
-export type Tab = "home" | "forYou" | "browse" | "favorites" | "downloads" | "settings";
+export type Tab = "home" | "forYou" | "browse" | "favorites" | "downloads" | "notForMe" | "settings";
 export type Route = { kind: "wallpaper"; w: Wallpaper } | { kind: "browse"; title: string; q?: string; sort?: Sort; range?: Range };
 export interface Settings { ratio: Ratio; min: MinRes; dir: string | null; cardSize: number; interests: string[] | null; aiHardware: AiHardware; autoSwitch: AutoSwitch; closeToTray: boolean }
 export type Unit = "minutes" | "hours" | "days" | "weeks";
@@ -128,6 +128,8 @@ class Store {
     this.#mark(w, "n");
     this.toast("Won't show this one again", "info", { label: "Undo", run: () => this.#mark(w, before === "n" ? "" : before) });
   }
+  /** Off the Not for me list: it can show up again. */
+  allow(w: Wallpaper) { this.#mark(w, ""); this.toast("It can show up again", "success", { label: "Undo", run: () => this.#mark(w, "n") }); }
   forgive() { for (const w of this.disliked) this.#mark(w, ""); }
 
   // Syncing

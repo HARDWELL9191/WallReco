@@ -13,7 +13,7 @@ import { DetailPage } from "./detail";
 import { ForYouPage, Interests } from "./foryou";
 import { HomePage } from "./home";
 import { Icon } from "./icons";
-import { DownloadsPage, FavoritesPage } from "./library";
+import { DownloadsPage, FavoritesPage, NotForMePage } from "./library";
 import { SettingsPage } from "./settings";
 
 export function App() {
@@ -57,6 +57,7 @@ export function App() {
           {Nav({ tab: "browse", name: "Browse", ic: "grid" })}
           {Nav({ tab: "favorites", name: "Favorites", ic: "heart", count: s.favorites.length })}
           {Nav({ tab: "downloads", name: "Downloads", ic: "download", count: s.downloads.length })}
+          {Nav({ tab: "notForMe", name: "Not for me", ic: "thumbsDown", count: s.disliked.length })}
           <div className="nav-gap" />
           <div className="nav-bottom">
             {(updater.state === "found" || updater.state === "installing") && (
@@ -110,6 +111,7 @@ function Root({ tab }: { tab: Tab }) {
     case "browse": return <BrowsePage />;
     case "favorites": return <FavoritesPage />;
     case "downloads": return <DownloadsPage />;
+    case "notForMe": return <NotForMePage />;
     case "settings": return <SettingsPage />;
   }
 }
@@ -143,7 +145,7 @@ function CardMenu() {
       {!s.downloaded(w.id) && item("download", "Download", () => void s.download(w))}
       {s.downloaded(w.id) && item("trash", "Delete download", () => void s.remove(w.id))}
       {item(s.isFavorite(w.id) ? "heartFill" : "heart", s.isFavorite(w.id) ? "Remove from favorites" : "Add to favorites", () => s.toggleFavorite(w))}
-      {item("thumbsDown", "Not for me", () => s.notForMe(w))}
+      {s.disliked.some((d) => d.id === w.id) ? item("undo", "Allow again", () => s.allow(w)) : item("thumbsDown", "Not for me", () => s.notForMe(w))}
       <div className="menu-divider" />
       {item("fullscreen", "View full screen", () => { store.viewer = w; store.notify(); })}
       {item("collection", "More like this", () => s.push({ kind: "browse", title: "More like this", q: `like:${w.id}`, sort: "relevance" }))}
@@ -182,20 +184,6 @@ function Viewer() {
     return () => { clearTimeout(t); window.removeEventListener("pointermove", moved); window.removeEventListener("keydown", moved); };
   }, []);
 
-  // With two screens, Windows can leave a frozen copy of the pointer on a full-screen picture, which
-  // never draws again by itself. A second of new frames (too faint to see) has it cleared.
-  const redraw = useRef<HTMLDivElement>(null);
-  const nudge = () => { redraw.current?.animate([{ opacity: 0.004 }, { opacity: 0.012 }, { opacity: 0.004 }], { duration: 250, iterations: 4 }); };
-  useEffect(() => {
-    const root = document.documentElement;
-    // Coming back: hidden for a moment, so Windows draws the pointer anew.
-    const enter = () => { setIdle(true); setTimeout(() => setIdle(false), 60); nudge(); };
-    root.addEventListener("pointerleave", nudge);
-    root.addEventListener("pointerenter", enter);
-    window.addEventListener("blur", nudge);
-    return () => { root.removeEventListener("pointerleave", nudge); root.removeEventListener("pointerenter", enter); window.removeEventListener("blur", nudge); };
-  }, []);
-
   /** The frame moved and shrunk to lie exactly over `r`. */
   const over = (r: DOMRect) => {
     const f = frame.current!, k = r.width / f.offsetWidth;
@@ -222,7 +210,6 @@ function Viewer() {
     // Lies over the picture on the page first, then grows from there.
     const wait = r && !still() ? [frame.current!.animate([over(r), over(r)], { duration: 1, fill: "both" }), back.current!.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 1, fill: "both" })] : [];
     void fullscreen(true).then(() => {
-      setTimeout(nudge, 500);
       if (!r || !wait.length || !frame.current) return;
       frame.current.animate([over(r), FULL], { duration: 420, ...ease });
       back.current!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, fill: "both" });
@@ -242,7 +229,6 @@ function Viewer() {
         <img className={`viewer-full ${loaded ? "loaded" : ""}`} src={w.path} alt="" onLoad={() => setLoaded(true)} />
       </div>
       {!loaded && <span className="viewer-wait"><span className="spinner" /></span>}
-      <div className="viewer-redraw" ref={redraw} />
       <div className="viewer-bar lg" ref={bar} onClick={(e) => e.stopPropagation()}>
         <button className="glass-button prominent" disabled={busy !== undefined} onClick={() => void s.apply(w)}>{busy !== undefined ? <Progress value={busy} size={16} /> : <Icon name="desktop" size={17} />} Set as wallpaper</button>
         <button className="glass-button icon-only" onClick={() => s.toggleFavorite(w)} aria-label="Favorite" title="Favorite"><Icon name={s.isFavorite(w.id) ? "heartFill" : "heart"} size={18} /></button>

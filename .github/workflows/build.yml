@@ -131,6 +131,31 @@ jobs:
           $w = @(Get-Process wallreco)
           if ($w.Count -ne 1 -or $w[0].Id -ne $t[0].ProcessId -or $w[0].MainWindowHandle -eq 0) { Write-Host "::error::Starting it again didn't open the window"; exit 1 }
           Write-Host ("::notice::Starts, closes to the tray ({0:N0} MB with the window, {1:N0} MB in the tray), opens again; starts with Windows: $run" -f $full, $small)
+          Stop-Process -Name wallreco -Force; Start-Sleep 3
+          # The way it runs on AMD cards (see src-tauri/src/amd.rs): still draws, and what full screen covers.
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public static class U { public struct R { public int L, T, Rt, B; } delegate bool P(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l); [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+            public static string Line(uint pid) { string o = "none"; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(64); GetClassName(h, s, 64); R r; if (p == pid && IsWindowVisible(h) && s.ToString() == "Static" && GetWindowRect(h, out r)) o = r.L + "," + r.T + " " + (r.Rt - r.L) + "x" + (r.B - r.T); return true; }, IntPtr.Zero); return o; }
+            public static void Click(int x, int y) { SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); } }'
+          [void][U]::SetProcessDPIAware()
+          $data = "$env:APPDATA\com.tim.wallreco"; New-Item -ItemType Directory -Force $data | Out-Null
+          '{"settings":{"interests":["nature","cars","anime"]}}' | Set-Content "$data\wallreco.json" -Encoding ascii
+          $env:WALLRECO_AMD = '1'
+          $p = Start-Process src-tauri/target/release/wallreco.exe -PassThru; Start-Sleep 20; $p.Refresh()
+          $flag = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'disable-direct-composition' }).Count
+          [void][U]::ShowWindow($p.MainWindowHandle, 3); [void][U]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep 3
+          $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          function Colors { $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $c = @{}; for ($x = 5; $x -lt $s.Width; $x += 37) { for ($y = 60; $y -lt $s.Height; $y += 29) { $c[$b.GetPixel($x, $y).ToArgb()] = 1 } }; $c.Count }
+          $home1 = Colors
+          [U]::Click([int]($s.Width * 0.6), [int]($s.Height * 0.3)); Start-Sleep 6
+          [U]::Click([int]($s.Width * 0.6), [int]($s.Height * 0.4)); Start-Sleep 5
+          $r = New-Object U+R; [void][U]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+          $full1 = Colors
+          Write-Host "::notice::AMD way: $flag web view processes with the flag, $home1 colors on Home, $full1 in full screen; screen $($s.Width)x$($s.Height), window $($r.L),$($r.T) $($r.Rt - $r.L)x$($r.B - $r.T), line $([U]::Line($p.Id))"
+          if ($p.HasExited -or $flag -eq 0 -or $home1 -lt 30) { Write-Host "::error::It doesn't draw the AMD way"; exit 1 }
           Stop-Process -Name wallreco -Force
       - name: Collect (Linux)
         if: runner.os == 'Linux'
