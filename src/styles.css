@@ -586,17 +586,17 @@ html.platform-linux body, html.platform-linux h1, html.platform-linux h2, html.p
 .category-foot .muted { margin-right: auto; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ===================== WallReco's own colors ===================== */
-/* None: true black for an OLED, a dark gray sidebar, white for what's chosen. The color is the wallpapers'. */
+/* True black for an OLED, a dark gray sidebar, JellyReco's blue for text accents and its pink glass for the match. */
 :root {
-  --accent: #f2f2f4; --pink: #f2f2f4; --bg: #000; --bg-2: #161618; --icon-cut: #000;
+  --accent: #3d99ff; --bg: #000; --bg-2: #161618; --icon-cut: #000;
   --line: rgba(255, 255, 255, 0.08); --press: rgba(255, 255, 255, 0.08);
   --lg-surface: #0e0e10; --lg-surface-strong: rgba(24, 24, 27, 0.86);
   --lg-rim: inset 0 0 0 0.5px rgba(255, 255, 255, 0.13), inset 0 1px 0 -0.25px rgba(255, 255, 255, 0.12);
 }
 body, .interests { background: #000; background-image: none; }
 .sidebar { background-color: #161618; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08); }
-.nav-item svg { color: var(--muted); }
-.nav-item:hover svg, .nav-item.on svg { color: var(--text); }
+.nav-item svg { color: var(--accent); }
+
 .nav-item.on { background: rgba(255, 255, 255, 0.11); box-shadow: none; }
 .nav-item.nav-update { background: #f2f2f4; color: #0a0a0b; opacity: 1; margin-bottom: 4px; }
 .nav-item.nav-update svg { color: inherit; }
@@ -607,13 +607,11 @@ body, .interests { background: #000; background-image: none; }
 .glass-button .spinner.small { border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .ring { background: conic-gradient(currentColor var(--p), color-mix(in srgb, currentColor 25%, transparent) 0); }
 .menu-item:hover, .select-menu .menu-item.active { background: rgba(255, 255, 255, 0.12); color: var(--text); }
-.menu-item:hover .menu-icon, .select-menu .menu-item.active .menu-icon { color: var(--text); }
-.menu-icon { color: var(--muted); }
-.menu-item.current .menu-icon { color: var(--text); }
+
+.menu-icon { color: var(--accent); }
+
 .card-play:hover { background-color: #f2f2f4; color: #0a0a0b; }
 .card-heart.on { color: #fff; }
-.bubble.bubble-match { background-color: rgba(242, 242, 244, 0.92); color: #0a0a0b; box-shadow: none; }
-.bubble.bubble-current { background-color: rgba(0, 0, 0, 0.72); }
 .toast { background-color: #1c1c1f; }
 /* Downloads: delete is always there, not only on hover. */
 .card-delete { border: 0; padding: 0; width: 28px; height: 28px; right: 6px; }
