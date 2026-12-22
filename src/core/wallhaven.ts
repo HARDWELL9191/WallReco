@@ -69,7 +69,7 @@ export function sizeLabel(w: { dimension_x: number; dimension_y: number }): stri
 /** Below 4K never shows, whatever the server answers. */
 export const is4K = (w: Wallpaper) => w.dimension_x >= 3840 && w.dimension_y >= 2160;
 
-type Get = (path: string, query: [string, string][]) => Promise<any>;
+type Get = (path: string, query: [string, string][], background: boolean) => Promise<any>;
 let get: Get = async () => { throw new Error("Not connected"); };
 export const setGet = (g: Get) => { get = g; };
 
@@ -86,11 +86,11 @@ function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
 }
 export const clearCache = () => cache.clear();
 
-export function search(query: Query, page = 1, seed?: string | null): Promise<Page> {
+export function search(query: Query, page = 1, seed?: string | null, background = false): Promise<Page> {
   const p = params(query, page, seed);
   return cached(JSON.stringify(p), async () => {
-    const r = await get("/search", p);
+    const r = await get("/search", p, background);
     return { items: (r.data as Wallpaper[]).filter(is4K), page, last: Number(r.meta?.last_page ?? 1), total: Number(r.meta?.total ?? 0), seed: r.meta?.seed ?? null };
   });
 }
-export const details = (id: string): Promise<Wallpaper> => cached(`w/${id}`, async () => (await get(`/w/${id}`, [])).data);
+export const details = (id: string, background = false): Promise<Wallpaper> => cached(`w/${id}`, async () => (await get(`/w/${id}`, [], background)).data);

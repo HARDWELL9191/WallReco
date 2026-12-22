@@ -1,10 +1,13 @@
 //! WallReco's native side: talks to Wallhaven (within its 45 calls a minute), saves wallpapers,
 //! sets the desktop background, and keeps settings, favorites and downloads in one file.
 
+pub mod ai;
 mod wallhaven;
 mod wallpaper;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use wallhaven::Wallhaven;
@@ -24,8 +27,8 @@ fn download_dir(app: &AppHandle, dir: Option<String>) -> Res<PathBuf> {
 }
 
 #[tauri::command]
-async fn api_get(client: State<'_, Wallhaven>, path: String, query: Vec<(String, String)>) -> Res<serde_json::Value> {
-    client.get(&path, &query).await
+async fn api_get(client: State<'_, Wallhaven>, path: String, query: Vec<(String, String)>, background: bool) -> Res<serde_json::Value> {
+    client.get(&path, &query, background).await
 }
 
 /// Saves the full-size file and returns where it is. Progress goes out as "download" events.
@@ -66,6 +69,37 @@ fn open_folder(app: AppHandle, dir: Option<String>) -> Res<()> {
     app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
+type Ai<'a> = State<'a, Arc<ai::Engine>>;
+
+/// Off the UI thread: starting the model and embedding never block the window.
+async fn off_thread<T: Send + 'static>(engine: &Arc<ai::Engine>, f: impl FnOnce(&ai::Engine) -> T + Send + 'static) -> Res<T> {
+    let engine = engine.clone();
+    tauri::async_runtime::spawn_blocking(move || f(&engine)).await.map_err(|e| e.to_string())
+}
+
+/// One vector per wallpaper: (id, what's in it) in, id -> numbers out.
+#[tauri::command]
+async fn ai_vectors(items: Vec<(i64, String)>, engine: Ai<'_>) -> Res<HashMap<String, Vec<f32>>> {
+    let vectors = off_thread(&engine, move |e| e.vectors(&items)).await??;
+    Ok(vectors.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+
+#[tauri::command]
+async fn ai_available(engine: Ai<'_>) -> Res<ai::Available> {
+    off_thread(&engine, |e| e.available()).await
+}
+
+#[tauri::command]
+async fn ai_set_hardware(hardware: ai::Hardware, engine: Ai<'_>) -> Res<()> {
+    off_thread(&engine, move |e| e.set_hardware(hardware)).await
+}
+
+/// Starts the model now, so Settings can show what it runs on.
+#[tauri::command]
+async fn ai_start(engine: Ai<'_>) -> Res<ai::Status> {
+    off_thread(&engine, |e| e.start()).await
+}
+
 fn state_file(app: &AppHandle) -> Res<PathBuf> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -102,8 +136,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Wallhaven::new())
+        .setup(|app| {
+            let resources = app.path().resource_dir()?.join("ai");
+            let data = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data)?;
+            app.manage(Arc::new(ai::Engine::new(ai::Paths { resources, data })));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
-            api_get, download, set_wallpaper, default_dir, files_exist, open_folder, state_load, state_save
+            api_get, download, set_wallpaper, default_dir, files_exist, open_folder, state_load, state_save,
+            ai_vectors, ai_available, ai_set_hardware, ai_start
         ])
         .run(tauri::generate_context!())
         .expect("WallReco couldn't start");

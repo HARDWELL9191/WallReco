@@ -11,7 +11,7 @@ const mb = (n: number) => `${(n / 1_000_000).toFixed(1)} MB`;
 
 export function DetailPage({ hint }: { hint: Wallpaper }) {
   const s = useStore();
-  const { data, error } = useLoad(() => details(hint.id), [hint.id]);
+  const { data, error } = useLoad(async () => { const d = await details(hint.id); s.learn(d); return d; }, [hint.id]);
   const like = useLoad(() => search({ q: `like:${hint.id}`, sort: "relevance", ratio: s.settings.ratio, min: s.settings.min }), [hint.id, s.settings.ratio, s.settings.min]);
   const [loaded, setLoaded] = useState(false);
   const w = data ?? hint;
@@ -44,6 +44,7 @@ export function DetailPage({ hint }: { hint: Wallpaper }) {
             <Icon name={s.downloaded(w.id) ? "folder" : "download"} size={17} /> {s.downloaded(w.id) ? "Show in folder" : "Download"}
           </button>
           <button className={`glass-button big icon-only ${s.isFavorite(w.id) ? "on fav" : ""}`} onClick={() => s.toggleFavorite(w)} title="Favorite" aria-label="Favorite" aria-pressed={s.isFavorite(w.id)}><Icon name={s.isFavorite(w.id) ? "heartFill" : "heart"} size={19} /></button>
+          <button className="glass-button big icon-only" onClick={() => { s.notForMe(w); s.pop(); }} title="Not for me" aria-label="Not for me"><Icon name="thumbsDown" size={18} /></button>
         </div>
       </div>
       <div className="detail-columns">

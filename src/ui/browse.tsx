@@ -1,52 +1,112 @@
-// A wall of wallpapers with its filters: used by every category, search results, "See all" and
-// "More like this". Shape and minimum size are the app-wide choice; the rest belongs to the page.
+// Browse: search, the category menu, and the filters over a wall of wallpapers. The same wall also
+// shows "See all", a tag, and "More like this".
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { Category } from "../core/categories";
-import { message, useStore } from "../core/store";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { CATEGORIES, categoryById, GROUPS } from "../core/categories";
+import { message, store, useStore } from "../core/store";
 import { COLORS, type Kind, type MinRes, type Page, type Query, queryKey, type Range, RANGES, RATIOS, search, type Sort, SORTS, type Wallpaper } from "../core/wallhaven";
-import { Dropdown, Empty, ErrorNote, Grid, LoadMore, PageHeader, Segmented, Spinner, WallCard } from "./components";
+import { Dropdown, Empty, ErrorNote, Grid, LoadMore, PageHeader, SearchField, Segmented, Spinner, WallCard } from "./components";
 import { Icon } from "./icons";
 
-export function CategoryPage({ category: c, back }: { category: Category; back?: boolean }) {
-  return <BrowsePage title={c.name} q={c.q} kind={c.kind} color={c.color} fixedKind={!!c.kind} back={back} />;
-}
-
-export function BrowsePage({ title, back, ...rest }: WallProps & { title: string; back?: boolean }) {
+export function BrowsePage() {
   const s = useStore();
+  const c = s.category ? categoryById(s.category) : undefined;
+  const [q, setQ] = useState("");
+  // Searches when you stop typing.
+  useEffect(() => {
+    const text = s.text.trim();
+    const t = setTimeout(() => setQ(text.length > 1 ? text : ""), text ? 500 : 0);
+    return () => clearTimeout(t);
+  }, [s.text]);
   return (
     <div className="page">
-      <PageHeader title={title} back={back ? () => s.pop() : undefined} />
-      <Wall {...rest} />
+      <PageHeader title={c?.name ?? "Browse"} />
+      <div className="browse-search"><SearchField value={s.text} onChange={(v) => { store.text = v; store.notify(); }} onEnter={() => setQ(s.text.trim())} placeholder={c ? `Search in ${c.name}` : "Search anything: porsche, tokyo night, aurora…"} /></div>
+      <Wall key={`${c?.id}|${q}`} q={[q, c?.q].filter(Boolean).join(" ")} kind={c?.kind} color={c?.color} sort={q ? "relevance" : "favorites"} lead={<CategoryMenu />} />
     </div>
   );
 }
 
-interface WallProps { q?: string; kind?: Kind; color?: string; sort?: Sort; range?: Range; fixedKind?: boolean }
+/** A plain wall with a way back: "See all", a tag, "More like this". */
+export function ListPage({ title, ...rest }: Omit<WallProps, "lead"> & { title: string }) {
+  const s = useStore();
+  return <div className="page"><PageHeader title={title} back={() => s.pop()} /><Wall {...rest} /></div>;
+}
 
-export function Wall({ q, kind: kind0 = "all", color: color0, sort: sort0 = "favorites", range: range0 = "1y", fixedKind }: WallProps) {
+function CategoryMenu() {
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const [find, setFind] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+  useClose(open, ref, () => setOpen(false));
+  const c = s.category ? categoryById(s.category) : undefined;
+  const pick = (id: string | null) => { setOpen(false); s.browse(id); };
+  const hits = CATEGORIES.filter((x) => x.name.toLowerCase().includes(find.trim().toLowerCase()));
+  return (
+    <div className="dropdown" ref={ref}>
+      <button className={`glass-button dropdown-button ${c ? "on" : ""}`} onClick={() => { setFind(""); setOpen(!open); }} aria-expanded={open}>
+        <Icon name={c?.icon ?? "grid"} size={17} /> {c?.name ?? "All categories"} <Icon name="chevronDown" size={14} strokeWidth={2.4} />
+      </button>
+      {open && (
+        <div className="menu dropdown-menu left category-menu">
+          <div className="category-find"><SearchField value={find} onChange={setFind} placeholder="Find a category" autoFocus onEnter={() => hits[0] && pick(hits[0].id)} /></div>
+          <div className="category-list">
+            {!find && <button className="menu-item" onClick={() => pick(null)}><span className="menu-icon"><Icon name="grid" size={16} /></span><span className="menu-label">All categories</span></button>}
+            {GROUPS.map((g) => {
+              const list = hits.filter((x) => x.group === g);
+              return !!list.length && (
+                <section key={g}>
+                  <div className="menu-section">{g}</div>
+                  <div className="category-items">
+                    {list.map((x) => <button key={x.id} className={`menu-item ${x.id === c?.id ? "current" : ""}`} onClick={() => pick(x.id)}><span className="menu-icon"><Icon name={x.icon} size={16} /></span><span className="menu-label">{x.name}</span></button>)}
+                  </div>
+                </section>
+              );
+            })}
+            {!hits.length && <p className="muted center-text">No category called that. Search for it on the page instead.</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Closes a menu on a click elsewhere or Esc. */
+function useClose(open: boolean, ref: React.RefObject<HTMLElement | null>, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    window.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc, true);
+    return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc, true); };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+interface WallProps { q?: string; kind?: Kind; color?: string; sort?: Sort; range?: Range; lead?: ReactNode }
+
+export function Wall({ q, kind = "all", color: color0, sort: sort0 = "favorites", range: range0 = "1y", lead }: WallProps) {
   const s = useStore();
   const { ratio, min } = s.settings;
   const [sort, setSort] = useState<Sort>(sort0);
   const [range, setRange] = useState<Range>(range0);
-  const [kind, setKind] = useState<Kind>(kind0);
   const [color, setColor] = useState<string | undefined>(color0);
   const query: Query = { q, kind, sort, range, ratio, min, color };
   const sorts = sort0 === "relevance" ? [{ value: "relevance" as Sort, label: "Best match", icon: "search" }, ...SORTS] : SORTS;
   const current = sorts.find((x) => x.value === sort)!;
   const shape = RATIOS.find((r) => r.value === ratio)!;
-  const changed = kind !== kind0 || color !== color0 || ratio !== "16x9" || min !== "4K";
+  const changed = color !== color0 || ratio !== "16x9" || min !== "4K";
 
   return (
     <>
       <div className="toolbar-row wrap filters">
+        {lead}
         <Dropdown align="left" label={current.label} icon={current.icon} title="Sort" items={sorts.map((x) => ({ value: x.value, label: x.label, icon: x.icon, selected: x.value === sort }))} onPick={setSort} />
         {sort === "toplist" && <Dropdown align="left" label={RANGES.find((r) => r.value === range)!.label} icon="calendar" title="Period" items={RANGES.map((r) => ({ ...r, selected: r.value === range }))} onPick={setRange} />}
         <Dropdown align="left" label={shape.label} icon="aspect" title="Aspect ratio" items={RATIOS.map((r) => ({ ...r, selected: r.value === ratio }))} onPick={(v) => s.set("ratio", v)} />
         <Segmented<MinRes> value={min} options={[{ value: "4K", label: "4K+" }, { value: "5K", label: "5K+" }, { value: "8K", label: "8K" }]} onChange={(v) => s.set("min", v)} />
-        {!fixedKind && <Segmented<Kind> value={kind} options={[{ value: "all", label: "All" }, { value: "general", label: "General" }, { value: "anime", label: "Anime" }, { value: "people", label: "People" }]} onChange={setKind} />}
         <ColorPick value={color} onChange={setColor} />
-        {changed && <button className="link-button" onClick={() => { setKind(kind0); setColor(color0); s.set("ratio", "16x9"); s.set("min", "4K"); }}>Reset filters</button>}
+        {changed && <button className="link-button" onClick={() => { setColor(color0); s.set("ratio", "16x9"); s.set("min", "4K"); }}>Reset filters</button>}
       </div>
       <Results key={`${queryKey(query)}#${s.refresh}`} query={query} />
     </>
@@ -91,14 +151,7 @@ function Results({ query }: { query: Query }) {
 function ColorPick({ value, onChange }: { value?: string; onChange: (c?: string) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
-    window.addEventListener("mousedown", away);
-    window.addEventListener("keydown", esc, true);
-    return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc, true); };
-  }, [open]);
+  useClose(open, ref, () => setOpen(false));
   const pick = (c?: string) => { onChange(c); setOpen(false); };
   return (
     <div className="dropdown" ref={ref}>

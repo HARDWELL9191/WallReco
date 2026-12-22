@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { native } from "../core/native";
+import { type AiHardware, native } from "../core/native";
+import { reco } from "../core/reco";
 import { useStore } from "../core/store";
 import { type MinRes, type Ratio, RATIOS } from "../core/wallhaven";
 import { Group, PageHeader, Segmented } from "./components";
@@ -27,12 +28,42 @@ export function SettingsPage() {
           </div>
         </Row>
       </Group>
+      <ForYou />
       <Group title="Appearance">
         <Row name="Theme"><Segmented value={v.theme} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System" }]} onChange={(x) => s.set("theme", x)} /></Row>
         <Row name="Card size"><Segmented value={v.cardSize} options={[{ value: 250, label: "Small" }, { value: 320, label: "Medium" }, { value: 420, label: "Large" }]} onChange={(x) => s.set("cardSize", x)} /></Row>
       </Group>
       <p className="footnote">WallReco {import.meta.env.VITE_APP_VERSION ?? "1.0.0"}. Wallpapers come from Wallhaven; only safe-for-work ones are shown. This app isn't made by Wallhaven.</p>
     </div>
+  );
+}
+
+function ForYou() {
+  const s = useStore();
+  const [has, setHas] = useState<{ npu: string | null; gpu: string | null } | null>(null);
+  const [status, setStatus] = useState("");
+  useEffect(() => { void native.aiAvailable().then(setHas).catch(() => {}); }, []);
+  const pick = async (h: AiHardware) => {
+    s.set("aiHardware", h);
+    setStatus("Starting…");
+    try { await native.aiSetHardware(h); setStatus((await native.aiStart()).detail); } catch (e) { setStatus(String(e)); }
+  };
+  return (
+    <Group title="For You">
+      <Row name="What you like" detail={`${s.settings.interests?.length ?? 0} categories picked`}><button className="glass-button" onClick={() => { s.choosing = true; s.notify(); }}>Change</button></Row>
+      <Row name="AI hardware" detail={status || "Automatic uses the NPU, then the graphics card, then the processor"}>
+        <div className="row-line">
+          <Select value={s.settings.aiHardware} onChange={(e) => void pick(e.target.value as AiHardware)} aria-label="AI hardware">
+            <option value="auto">Automatic</option>
+            {has?.npu && <option value="npu">{has.npu}</option>}
+            {has?.gpu && <option value="gpu">Graphics card, {has.gpu}</option>}
+            <option value="cpu">Processor</option>
+          </Select>
+          <button className="glass-button" onClick={() => void pick(s.settings.aiHardware)}>Test</button>
+        </div>
+      </Row>
+      <Row name="Not for me" detail={s.disliked.length === 1 ? "1 wallpaper passed on" : `${s.disliked.length} wallpapers passed on`}><button className="glass-button" disabled={!s.disliked.length} onClick={() => { s.disliked = []; s.save(); reco.rebuild(); s.toast("They can show up again", "success"); }}>Reset</button></Row>
+    </Group>
   );
 }
 

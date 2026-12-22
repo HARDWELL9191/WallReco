@@ -1,17 +1,17 @@
 // The app's state: where you are, settings, favorites and downloads (saved in one file), toasts.
 
 import { useSyncExternalStore } from "react";
-import { native } from "./native";
+import { type AiHardware, native } from "./native";
 import type { MinRes, Range, Ratio, Sort, Wallpaper } from "./wallhaven";
 
-export type Tab = "home" | "explore" | "favorites" | "downloads" | "settings" | `cat:${string}`;
-export type Route = { kind: "wallpaper"; w: Wallpaper } | { kind: "browse"; title: string; q?: string; sort?: Sort; range?: Range } | { kind: "category"; id: string };
-export interface Settings { theme: "system" | "dark" | "light"; ratio: Ratio; min: MinRes; dir: string | null; cardSize: number }
+export type Tab = "home" | "forYou" | "browse" | "favorites" | "downloads" | "settings";
+export type Route = { kind: "wallpaper"; w: Wallpaper } | { kind: "browse"; title: string; q?: string; sort?: Sort; range?: Range };
+export interface Settings { theme: "system" | "dark" | "light"; ratio: Ratio; min: MinRes; dir: string | null; cardSize: number; interests: string[] | null; aiHardware: AiHardware }
 export interface Download { w: Wallpaper; path: string; at: number }
 interface Toast { id: number; text: string; tone: "info" | "success" | "error"; action?: { label: string; run: () => void } }
 export interface MenuAt { x: number; y: number; w: Wallpaper }
 
-const DEFAULTS: Settings = { theme: "dark", ratio: "16x9", min: "4K", dir: null, cardSize: 320 };
+const DEFAULTS: Settings = { theme: "dark", ratio: "16x9", min: "4K", dir: null, cardSize: 320, interests: null, aiHardware: "auto" };
 
 /** What's saved about a wallpaper: enough to draw its card without asking Wallhaven again. */
 const slim = ({ tags: _t, uploader: _u, ...w }: Wallpaper): Wallpaper => w;
@@ -22,6 +22,14 @@ class Store {
   settings: Settings = { ...DEFAULTS };
   favorites: Wallpaper[] = [];
   downloads: Download[] = [];
+  /** Passed on with "Not for me": never shown in For You or on Home again. */
+  disliked: Wallpaper[] = [];
+  /** What's in the wallpapers For You has read about (newest last). */
+  tags: Record<string, string[]> = {};
+  /** The category open in Browse (null: everything) and what's typed there. */
+  category: string | null = null;
+  text = "";
+  choosing = false;
   /** The wallpaper on the desktop now (set from the app). */
   current: string | null = null;
   /** Downloads under way: how far, 0 to 1 (null: size unknown yet). */
@@ -44,6 +52,8 @@ class Store {
       this.settings = { ...DEFAULTS, ...s.settings };
       this.favorites = s.favorites ?? [];
       this.downloads = s.downloads ?? [];
+      this.disliked = s.disliked ?? [];
+      this.tags = s.tags ?? {};
       this.current = s.current ?? null;
       this.#loaded = true;
     } catch (e) {
@@ -60,8 +70,8 @@ class Store {
     if (!this.#loaded) return;
     clearTimeout(this.#saving);
     this.#saving = window.setTimeout(() => {
-      const { settings, favorites, downloads, current } = this;
-      native.stateSave(JSON.stringify({ settings, favorites, downloads, current })).catch((e) => this.toast(`Couldn't save: ${message(e)}`, "error"));
+      const { settings, favorites, downloads, disliked, tags, current } = this;
+      native.stateSave(JSON.stringify({ settings, favorites, downloads, disliked, tags, current })).catch((e) => this.toast(`Couldn't save: ${message(e)}`, "error"));
     }, 150);
   }
 
@@ -70,6 +80,7 @@ class Store {
   select(tab: Tab) { if (tab === this.tab) this.stacks[tab] = []; this.tab = tab; this.notify(); }
   push(r: Route) { this.stacks[this.tab] = [...this.stack(), r]; this.menu = null; this.notify(); }
   pop() { this.stacks[this.tab] = this.stack().slice(0, -1); this.notify(); }
+  browse(category: string | null) { this.category = category; this.text = ""; this.stacks.browse = []; this.tab = "browse"; this.notify(); }
   open(w: Wallpaper) { this.push({ kind: "wallpaper", w }); }
   set<K extends keyof Settings>(k: K, v: Settings[K]) { this.settings = { ...this.settings, [k]: v }; this.save(); }
 
@@ -78,6 +89,23 @@ class Store {
   toggleFavorite(w: Wallpaper) {
     this.favorites = this.isFavorite(w.id) ? this.favorites.filter((f) => f.id !== w.id) : [slim(w), ...this.favorites];
     this.save();
+  }
+  notForMe(w: Wallpaper) {
+    this.disliked = [slim(w), ...this.disliked.filter((d) => d.id !== w.id)].slice(0, 500);
+    this.favorites = this.favorites.filter((f) => f.id !== w.id);
+    this.toast("Won't show this one again", "info", { label: "Undo", run: () => { this.disliked = this.disliked.filter((d) => d.id !== w.id); this.save(); } });
+    this.save();
+  }
+  /** Nothing For You should pick: what you have, and what you passed on. */
+  hidden = () => new Set([...this.favorites, ...this.disliked, ...this.downloads.map((d) => d.w)].map((w) => w.id));
+  /** Remembers what's in a wallpaper, so it's only asked once. */
+  learn(w: Wallpaper): string[] {
+    const tags = (w.tags ?? []).map((t) => t.name);
+    this.tags[w.id] = tags;
+    const ids = Object.keys(this.tags);
+    if (ids.length > 3000) for (const id of ids.slice(0, 500)) delete this.tags[id];
+    this.save();
+    return tags;
   }
   downloaded = (id: string) => this.downloads.find((d) => d.w.id === id);
 

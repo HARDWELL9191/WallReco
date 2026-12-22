@@ -1,29 +1,32 @@
-// Home: today's pick on top, then a shelf per interest. Explore: search and every category.
+// Home: today's pick, For You, what's popular, then a shelf per category you like.
 
 import { useEffect, useRef, useState } from "react";
-import { CATEGORIES, categoryById, type Category } from "../core/categories";
-import { type Tab, useStore } from "../core/store";
+import { categoryById } from "../core/categories";
+import { useStore } from "../core/store";
 import { type Query, search, type Wallpaper } from "../core/wallhaven";
-import { Wall } from "./browse";
-import { Empty, ErrorNote, PageHeader, Progress, SearchField, Shelf, useLoad, WallCard } from "./components";
+import { Empty, ErrorNote, Progress, Shelf, useLoad, WallCard } from "./components";
+import { ForYouShelf } from "./foryou";
 import { Icon } from "./icons";
 
-const HOME_CATEGORIES = ["anime", "oled", "nature", "cars", "space", "games"].map((id) => categoryById(id)!);
+const DEFAULTS = ["anime", "oled", "nature", "cars", "space", "games"];
 
 export function HomePage() {
   const s = useStore();
   const base = { ratio: s.settings.ratio, min: s.settings.min };
   const top = useLoad(() => search({ ...base, sort: "toplist", range: "1M" }), [base.ratio, base.min, s.refresh]);
   if (top.error) return <div className="page"><ErrorNote text={top.error} retry={top.reload} /></div>;
-  const items = top.data?.items;
+  const gone = new Set(s.disliked.map((d) => d.id));
+  const items = top.data?.items.filter((w) => !gone.has(w.id));
+  const shelves = (s.settings.interests?.length ? s.settings.interests : DEFAULTS).slice(0, 8).flatMap((id) => categoryById(id) ?? []);
   return (
     <div className="page home">
       {items && !items.length
         ? <Empty icon="image" title="Nothing this month at this size" text="Try another aspect ratio or a lower minimum size in Settings." />
         : <Hero pool={items} />}
+      <ForYouShelf />
       {!!items?.length && <Shelf title="Top this month" icon="star" action={{ label: "See all", run: () => s.push({ kind: "browse", title: "Top this month", sort: "toplist", range: "1M" }) }}>{items.map((w) => <WallCard key={w.id} w={w} width={s.settings.cardSize} />)}</Shelf>}
       <LazyShelf title="Trending" icon="flame" query={{ ...base, sort: "hot" }} seeAll={() => s.push({ kind: "browse", title: "Trending", sort: "hot" })} />
-      {HOME_CATEGORIES.map((c) => <LazyShelf key={c.id} title={c.name} icon={c.icon} query={{ ...base, q: c.q, kind: c.kind, color: c.color, sort: "favorites" }} seeAll={() => s.select(`cat:${c.id}` as Tab)} />)}
+      {shelves.map((c) => <LazyShelf key={c.id} title={c.name} icon={c.icon} query={{ ...base, q: c.q, kind: c.kind, color: c.color, sort: "favorites" }} seeAll={() => s.browse(c.id)} />)}
       <LazyShelf title="Just added" icon="clock" query={{ ...base, sort: "date_added" }} seeAll={() => s.push({ kind: "browse", title: "Just added", sort: "date_added" })} />
     </div>
   );
@@ -74,33 +77,10 @@ function LazyShelf({ title, icon, query, seeAll }: { title: string; icon: string
     <div ref={ref}>
       <Shelf title={title} icon={icon} action={{ label: "See all", run: seeAll }}>
         {error ? <div className="shelf-error muted">{error} <button className="link-button" onClick={reload}>Try again</button></div>
-          : data ? data.items.map((x) => <WallCard key={x.id} w={x} width={w} />)
+          : data ? data.items.filter((x) => !s.disliked.some((d) => d.id === x.id)).map((x) => <WallCard key={x.id} w={x} width={w} />)
           : Array.from({ length: 5 }, (_, i) => <div key={i} className="ghost" style={{ width: w, height: Math.round(w * 9 / 16) + 25 }}><div /></div>)}
       </Shelf>
     </div>
   );
 }
 
-export function ExplorePage() {
-  const s = useStore();
-  const [text, setText] = useState("");
-  const [q, setQ] = useState("");
-  // Searches when you stop typing.
-  useEffect(() => { const t = setTimeout(() => setQ(text.trim().length > 1 ? text.trim() : ""), text ? 500 : 0); return () => clearTimeout(t); }, [text]);
-  const open = (c: Category) => (c.pinned ? s.select(`cat:${c.id}` as Tab) : s.push({ kind: "category", id: c.id }));
-  return (
-    <div className="page">
-      <PageHeader title="Explore" />
-      <div className="explore-search"><SearchField value={text} onChange={setText} onEnter={() => setQ(text.trim())} placeholder="Search anything: porsche, tokyo night, aurora…" /></div>
-      {q ? <Wall key={q} q={q} sort="relevance" /> : (
-        <div className="cat-grid">
-          {CATEGORIES.map((c) => (
-            <button key={c.id} className="cat-tile" style={{ ["--a" as string]: c.tint[0], ["--b" as string]: c.tint[1] }} onClick={() => open(c)}>
-              <Icon name={c.icon} size={92} strokeWidth={1.1} className="cat-art" /><span>{c.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}

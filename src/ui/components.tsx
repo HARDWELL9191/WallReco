@@ -53,7 +53,7 @@ export function Progress({ value, size = 20 }: { value: number | null; size?: nu
 }
 
 /** Click opens it, the round button puts it on the desktop, right-click opens the menu. */
-export function WallCard({ w, width }: { w: Wallpaper; width?: number }) {
+export function WallCard({ w, width, match }: { w: Wallpaper; width?: number; match?: number | null }) {
   const s = useStore();
   const busy = s.busy.get(w.id);
   const name = `${w.dimension_x} × ${w.dimension_y}`;
@@ -65,6 +65,7 @@ export function WallCard({ w, width }: { w: Wallpaper; width?: number }) {
         </button>
         <div className="card-badges">
           <span className="bubble bubble-age">{sizeLabel(w)}</span>
+          {typeof match === "number" && <span className="bubble bubble-match" title="How close it is to what you like">{match}%</span>}
           {s.current === w.id && <span className="bubble bubble-current">On desktop</span>}
         </div>
         <button className={`card-status card-heart ${s.isFavorite(w.id) ? "on" : ""}`} onClick={() => s.toggleFavorite(w)} aria-pressed={s.isFavorite(w.id)} aria-label="Favorite" title="Favorite">

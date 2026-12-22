@@ -12,7 +12,7 @@ export function FavoritesPage() {
         {s.favorites.length > 1 && <button className="glass-button" onClick={() => void s.apply(s.favorites[Math.floor(Math.random() * s.favorites.length)])}><Icon name="shuffle" size={16} /> Set a random one</button>}
       </PageHeader>
       {s.favorites.length ? <Grid min={s.settings.cardSize}>{s.favorites.map((w) => <WallCard key={w.id} w={w} />)}</Grid>
-        : <Empty icon="heart" title="No favorites yet" text="Press the heart on any wallpaper to keep it here."><button className="glass-button" onClick={() => s.select("explore")}>Explore</button></Empty>}
+        : <Empty icon="heart" title="No favorites yet" text="Press the heart on any wallpaper to keep it here."><button className="glass-button" onClick={() => s.browse(null)}>Browse</button></Empty>}
     </div>
   );
 }

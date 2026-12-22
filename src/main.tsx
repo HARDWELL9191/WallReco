@@ -30,4 +30,5 @@ window.addEventListener("pointermove", (e) => {
 }, { passive: true });
 
 await store.load();
+void native.aiSetHardware(store.settings.aiHardware).catch(() => {});
 createRoot(document.getElementById("root")!).render(<App />);

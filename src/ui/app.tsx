@@ -3,19 +3,17 @@
 
 import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import icon from "../assets/icon.png";
-import { CATEGORIES, categoryById } from "../core/categories";
 import { native } from "../core/native";
 import { type Route, store, type Tab, useStore } from "../core/store";
 import { clearCache } from "../core/wallhaven";
-import { BrowsePage, CategoryPage } from "./browse";
+import { BrowsePage, ListPage } from "./browse";
 import { ErrorNote, Progress } from "./components";
 import { DetailPage } from "./detail";
-import { ExplorePage, HomePage } from "./home";
+import { ForYouPage, Interests } from "./foryou";
+import { HomePage } from "./home";
 import { Icon } from "./icons";
 import { DownloadsPage, FavoritesPage } from "./library";
 import { SettingsPage } from "./settings";
-
-const PINNED = CATEGORIES.filter((c) => c.pinned);
 
 export function App() {
   const s = useStore();
@@ -34,11 +32,11 @@ export function App() {
       if (e.key === "F5" || (ctrl && k === "r")) { e.preventDefault(); clearCache(); store.refresh++; store.notify(); }
       else if (ctrl && k === "f") {
         e.preventDefault();
-        store.stacks.explore = [];
-        store.tab = "explore";
+        store.stacks.browse = [];
+        store.tab = "browse";
         store.viewer = null;
         store.notify();
-        requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".explore-search input")?.focus());
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".browse-search input")?.focus());
       } else if ((e.altKey && e.key === "ArrowLeft") || (e.key === "Escape" && !store.viewer && !store.menu)) { if (store.stack().length) store.pop(); }
     };
     const onMouse = (e: MouseEvent) => { if (e.button === 3 && !store.viewer && store.stack().length) store.pop(); };
@@ -59,13 +57,11 @@ export function App() {
         <nav className="sidebar">
           <div className="brand"><img src={icon} alt="" /> WallReco</div>
           {Nav({ tab: "home", name: "Home", ic: "home" })}
-          {Nav({ tab: "explore", name: "Explore", ic: "search" })}
+          {Nav({ tab: "forYou", name: "For You", ic: "wand" })}
+          {Nav({ tab: "browse", name: "Browse", ic: "grid" })}
           {Nav({ tab: "favorites", name: "Favorites", ic: "heart", count: s.favorites.length })}
           {Nav({ tab: "downloads", name: "Downloads", ic: "download", count: s.downloads.length })}
-          <div className="nav-section">Categories</div>
-          <div className="nav-libraries">
-            {PINNED.map((c) => <div key={c.id} className="nav-wrap">{Nav({ tab: `cat:${c.id}`, name: c.name, ic: c.icon })}</div>)}
-          </div>
+          <div className="nav-gap" />
           <div className="nav-bottom">{Nav({ tab: "settings", name: "Settings", ic: "settings" })}</div>
         </nav>
         <main className="content">
@@ -75,12 +71,13 @@ export function App() {
               <div key={t} className="tab" hidden={s.tab !== t}>
                 {/* The tab's first page stays mounted under opened pages, keeping its place. */}
                 <Scroll hidden={!!top}><Guard><Root tab={t} /></Guard></Scroll>
-                {stack.map((r, i) => <Scroll key={`${i}-${r.kind === "wallpaper" ? r.w.id : r.kind === "category" ? r.id : r.title}`} hidden={i !== stack.length - 1}><Guard><Page route={r} /></Guard></Scroll>)}
+                {stack.map((r, i) => <Scroll key={`${i}-${r.kind === "wallpaper" ? r.w.id : r.title}`} hidden={i !== stack.length - 1}><Guard><Page route={r} /></Guard></Scroll>)}
               </div>
             );
           })}
         </main>
       </div>
+      {(s.settings.interests === null || s.choosing) && <Interests />}
       {s.viewer && <Viewer />}
       <CardMenu />
       <Toasts />
@@ -105,17 +102,16 @@ function Scroll({ hidden, children }: { hidden: boolean; children: ReactNode }) 
 function Root({ tab }: { tab: Tab }) {
   switch (tab) {
     case "home": return <HomePage />;
-    case "explore": return <ExplorePage />;
+    case "forYou": return <ForYouPage />;
+    case "browse": return <BrowsePage />;
     case "favorites": return <FavoritesPage />;
     case "downloads": return <DownloadsPage />;
     case "settings": return <SettingsPage />;
-    default: return <CategoryPage category={categoryById(tab.slice(4))!} />;
   }
 }
 
 function Page({ route }: { route: Route }) {
-  if (route.kind === "category") return <CategoryPage category={categoryById(route.id)!} back />;
-  return route.kind === "wallpaper" ? <DetailPage hint={route.w} /> : <BrowsePage title={route.title} q={route.q} sort={route.sort} range={route.range} back />;
+  return route.kind === "wallpaper" ? <DetailPage hint={route.w} /> : <ListPage title={route.title} q={route.q} sort={route.sort} range={route.range} />;
 }
 
 function CardMenu() {
@@ -138,10 +134,11 @@ function CardMenu() {
     <button className="menu-item" onClick={() => { store.menu = null; store.notify(); run(); }}><span className="menu-icon"><Icon name={ic} size={16} /></span><span className="menu-label">{label}</span></button>
   );
   return (
-    <div ref={ref} className="menu context-menu" style={{ left: Math.min(m.x, innerWidth - 250), top: Math.min(m.y, innerHeight - 290) }}>
+    <div ref={ref} className="menu context-menu" style={{ left: Math.min(m.x, innerWidth - 250), top: Math.min(m.y, innerHeight - 330) }}>
       {item("desktop", "Set as wallpaper", () => void s.apply(w))}
       {!s.downloaded(w.id) && item("download", "Download", () => void s.download(w))}
       {item(s.isFavorite(w.id) ? "heartFill" : "heart", s.isFavorite(w.id) ? "Remove from favorites" : "Add to favorites", () => s.toggleFavorite(w))}
+      {item("thumbsDown", "Not for me", () => s.notForMe(w))}
       <div className="menu-divider" />
       {item("fullscreen", "View full screen", () => { store.viewer = w; store.notify(); })}
       {item("collection", "More like this", () => s.push({ kind: "browse", title: "More like this", q: `like:${w.id}`, sort: "relevance" }))}

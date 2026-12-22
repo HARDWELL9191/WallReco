@@ -10,6 +10,8 @@ const API: &str = "https://wallhaven.cc/api/v1";
 const IMAGE_HOST: &str = "w.wallhaven.cc";
 /// Wallhaven allows 45 calls a minute; stay a little under.
 const CALLS: usize = 42;
+/// For You learning about wallpapers stops here, so what you click never waits for it.
+const BACKGROUND_CALLS: usize = 32;
 const WINDOW: Duration = Duration::from_secs(60);
 
 pub struct Wallhaven {
@@ -52,7 +54,8 @@ impl Wallhaven {
     }
 
     /// Waits until another call fits in the minute.
-    async fn turn(&self) {
+    async fn turn(&self, background: bool) {
+        let most = if background { BACKGROUND_CALLS } else { CALLS };
         loop {
             let wait = {
                 let mut calls = self.calls.lock().await;
@@ -60,24 +63,25 @@ impl Wallhaven {
                 while calls.front().is_some_and(|t| now.duration_since(*t) >= WINDOW) {
                     calls.pop_front();
                 }
-                if calls.len() < CALLS {
+                if calls.len() < most {
                     calls.push_back(now);
                     return;
                 }
-                WINDOW - now.duration_since(calls[0])
+                // (Enough of the oldest calls have to age out to be under the line again.)
+                WINDOW - now.duration_since(calls[calls.len() - most])
             };
             tokio::time::sleep(wait).await;
         }
     }
 
-    pub async fn get(&self, path: &str, query: &[(String, String)]) -> Result<serde_json::Value, String> {
+    pub async fn get(&self, path: &str, query: &[(String, String)], background: bool) -> Result<serde_json::Value, String> {
         let allowed = path == "/search"
             || path.strip_prefix("/w/").is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()));
         if !allowed {
             return Err("Unknown Wallhaven address".into());
         }
         for attempt in 0..2 {
-            self.turn().await;
+            self.turn(background).await;
             let r = self.http.get(format!("{}{path}", self.api)).query(query).send().await.map_err(network)?;
             match r.status().as_u16() {
                 200 => return r.json().await.map_err(|_| "Wallhaven sent an answer the app can't read.".to_string()),
@@ -166,7 +170,7 @@ mod tests {
     async fn search_sends_the_query_and_reads_json() {
         let (addr, seen) = server(vec!["HTTP/1.1 200 OK\r\ncontent-length: 11\r\nconnection: close\r\n\r\n{\"data\":[]}"]).await;
         let w = Wallhaven::with_api(&addr);
-        let v = w.get("/search", &[("atleast".into(), "3840x2160".into()), ("q".into(), "+a b".into())]).await.unwrap();
+        let v = w.get("/search", &[("atleast".into(), "3840x2160".into()), ("q".into(), "+a b".into())], false).await.unwrap();
         assert!(v["data"].as_array().unwrap().is_empty());
         assert_eq!(seen.lock().await[0], "GET /search?atleast=3840x2160&q=%2Ba+b HTTP/1.1");
     }
@@ -174,8 +178,8 @@ mod tests {
     #[tokio::test]
     async fn only_known_addresses() {
         let w = Wallhaven::with_api("http://127.0.0.1:1");
-        assert!(w.get("/settings", &[]).await.is_err());
-        assert!(w.get("/w/../settings", &[]).await.is_err());
+        assert!(w.get("/settings", &[], false).await.is_err());
+        assert!(w.get("/w/../settings", &[], false).await.is_err());
         let d = std::env::temp_dir();
         assert!(w.download("https://example.com/wallhaven-a.jpg", &d, |_, _| {}).await.is_err());
         assert!(w.download("http://w.wallhaven.cc/full/ab/wallhaven-a.jpg", &d, |_, _| {}).await.is_err());
@@ -211,9 +215,14 @@ mod tests {
     #[tokio::test]
     async fn stays_under_the_limit() {
         let w = Wallhaven::with_api("http://127.0.0.1:1");
-        for _ in 0..CALLS {
-            w.turn().await;
+        for _ in 0..BACKGROUND_CALLS {
+            w.turn(true).await;
         }
-        assert!(tokio::time::timeout(Duration::from_millis(200), w.turn()).await.is_err());
+        // For You waits here; you don't.
+        assert!(tokio::time::timeout(Duration::from_millis(200), w.turn(true)).await.is_err());
+        for _ in BACKGROUND_CALLS..CALLS {
+            w.turn(false).await;
+        }
+        assert!(tokio::time::timeout(Duration::from_millis(200), w.turn(false)).await.is_err());
     }
 }
