@@ -188,9 +188,12 @@ function Viewer() {
   const nudge = () => { redraw.current?.animate([{ opacity: 0.004 }, { opacity: 0.012 }, { opacity: 0.004 }], { duration: 250, iterations: 4 }); };
   useEffect(() => {
     const root = document.documentElement;
+    // Coming back: hidden for a moment, so Windows draws the pointer anew.
+    const enter = () => { setIdle(true); setTimeout(() => setIdle(false), 60); nudge(); };
     root.addEventListener("pointerleave", nudge);
+    root.addEventListener("pointerenter", enter);
     window.addEventListener("blur", nudge);
-    return () => { root.removeEventListener("pointerleave", nudge); window.removeEventListener("blur", nudge); };
+    return () => { root.removeEventListener("pointerleave", nudge); root.removeEventListener("pointerenter", enter); window.removeEventListener("blur", nudge); };
   }, []);
 
   /** The frame moved and shrunk to lie exactly over `r`. */

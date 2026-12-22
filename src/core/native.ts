@@ -1,7 +1,6 @@
 // The app's native side (Tauri). In a plain browser during development, src/dev/mock.ts stands in.
 
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Look } from "./rank";
@@ -69,7 +68,7 @@ export const native: Native = {
   openFolder: (dir) => invoke("open_folder", { dir }),
   pickFolder: () => open({ directory: true, title: "Where wallpapers are saved" }) as Promise<string | null>,
   openUrl: (url) => openUrl(url),
-  fullscreen: (on) => getCurrentWindow().setFullscreen(on),
+  fullscreen: (on) => invoke("full_screen", { on }),
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   stateLoad: () => invoke("state_load"),

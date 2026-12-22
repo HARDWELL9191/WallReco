@@ -98,6 +98,25 @@ fn startup_default(app: &AppHandle, data: &Path) {
     }
 }
 
+/// Full screen for the viewer. Windows shows a window that exactly fills a screen in its own way, and
+/// with two screens the mouse pointer can then freeze or vanish there. One pixel more avoids that.
+#[tauri::command]
+async fn full_screen(window: tauri::WebviewWindow, on: bool) -> Res<()> {
+    window.set_fullscreen(on).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    if on {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOSENDCHANGING, SWP_NOZORDER};
+        let w = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let (Ok(true), Ok(Some(m)), Ok(h)) = (w.is_fullscreen(), w.current_monitor(), w.hwnd()) {
+                let (p, s) = (m.position(), m.size());
+                unsafe { SetWindowPos(h.0 as _, std::ptr::null_mut(), p.x, p.y, s.width as i32, s.height as i32 + 1, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING) };
+            }
+        });
+    }
+    Ok(())
+}
+
 /// Moves a downloaded wallpaper to the trash. Already gone counts as done.
 #[tauri::command]
 async fn delete_file(path: String) -> Res<()> {
@@ -313,7 +332,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            api_get, download, delete_file, set_wallpaper, default_dir, files_exist, open_folder, state_load, state_save,
+            api_get, download, delete_file, set_wallpaper, full_screen, default_dir, files_exist, open_folder, state_load, state_save,
             update_check, update_install, sync_who, sync_start, sync_finish, sync_pull, sync_push, sync_out, ai_look, ai_available, ai_set_hardware, ai_start,
             switch_status, switch_now, startup_get, startup_set, tray::closed
         ])
