@@ -615,6 +615,17 @@ fn own_runtime(dir: &Path) {
     }
 }
 
+/// Tells Intel's loader where the packed NPU driver is: it only looks in the system's folders. First thing
+/// at the start, while there's one thread (the environment isn't safe to change later).
+#[cfg(target_os = "linux")]
+pub fn npu_driver() {
+    const DRIVER: &str = "ZE_ENABLE_ALT_DRIVERS";
+    let Some(driver) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("lib/WallReco/ai/openvino/libze_intel_npu.so.1"))) else { return };
+    if intel_cpu() && driver.is_file() && std::env::var_os(DRIVER).is_none() {
+        std::env::set_var(DRIVER, driver);
+    }
+}
+
 /// For the trace: which of Intel's libraries are loaded, and from where.
 #[cfg(target_os = "linux")]
 fn intel_libraries() -> String {
