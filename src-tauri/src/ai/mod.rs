@@ -368,7 +368,13 @@ impl Engine {
                 }
                 Hardware::Cpu | Hardware::Auto => {
                     trace(&format!("CPU session (notes so far: {failed:?})"));
-                    let session = base_builder(env)?.commit_from_file(&model).map_err(|e| e.to_string())?;
+                    // Named, or ONNX Runtime picks among everything registered, an NPU that just failed included.
+                    let none: Vec<(String, String)> = Vec::new();
+                    let session = base_builder(env)?
+                        .with_devices(env.devices().filter(is_cpu).take(1), Some(&none))
+                        .map_err(|e| e.to_string())?
+                        .commit_from_file(&model)
+                        .map_err(|e| e.to_string())?;
                     trace("CPU session ready");
                     // On Automatic, say why nothing faster was used.
                     let mut why = failed.clone();
@@ -474,6 +480,10 @@ impl Engine {
             }
         }
     }
+}
+
+fn is_cpu(d: &ort::device::Device<'_>) -> bool {
+    d.ep().is_ok_and(|ep| ep == "CPUExecutionProvider")
 }
 
 fn is_qnn_npu(d: &ort::device::Device<'_>) -> bool {
