@@ -680,6 +680,9 @@ fn intel_cpu() -> bool {
 
 /// A short reason for the settings page (ONNX Runtime's errors include source paths and C++ signatures).
 fn short_reason(e: &str) -> String {
+    // OpenVINO starts with every source file it went through.
+    let own: String = e.lines().filter(|l| !l.trim_start().starts_with("Exception from ")).collect::<Vec<_>>().join("\n");
+    let e = if own.trim().is_empty() { e } else { own.trim() };
     let pieces: Vec<&str> = e.split(". ").flat_map(|p| p.split(" : ")).map(|p| p.trim().trim_matches(|c| c == '(' || c == ')' || c == '.').trim()).collect();
     let readable = pieces.iter().rev().find(|p| !p.is_empty() && !p.contains("::") && !p.starts_with('/') && !p.starts_with('[') && p.chars().any(|c| c == ' ')).copied().unwrap_or(e);
     let mut t: String = readable.chars().take(160).collect();
@@ -707,6 +710,8 @@ mod reason_tests {
 
     #[test]
     fn short() {
+        let v = "Exception from src/inference/src/cpp/core.cpp:117:\nException from src/plugins/intel_npu/src/plugin/src/plugin.cpp:586:\nL0 zeCommandQueueCreate result: ZE_RESULT_ERROR_UNINITIALIZED, code 0x78000001 - driver is not initialized\n\n";
+        assert_eq!(super::short_reason(v), "L0 zeCommandQueueCreate result: ZE_RESULT_ERROR_UNINITIALIZED, code 0x78000001 - driver is not initialized");
         let a = "/onnxruntime_src/onnxruntime/core/session/plugin_ep/ep_plugin_provider_interfaces.cc:71 virtual std::unique_ptr<onnxruntime::IExecutionProvider> onnxruntime::PluginExecutionProviderFactory::CreateProvider(const OrtSessionOptions&, const OrtLogger&) Error creating execution provider: [ONNXRuntimeError] : 2 : INVALID_ARGUMENT : WebGPU EP factory currently only supports one device at a time. )";
         assert_eq!(super::short_reason(a), "WebGPU EP factory currently only supports one device at a time");
         let b = "x.cc:130 onnxruntime::webgpu::WebGpuContext::Initialize(const onnxruntime::webgpu::WebGpuContextConfig&)::<lambda()> adapter_result.status == wgpu::RequestAdapterStatus::Success was false. Failed to get a WebGPU adapter: No supported adapters";

@@ -223,8 +223,9 @@ jobs:
           WALLRECO_AI_TRACE=1 ./out/WallReco-x86_64.AppImage > "$RUNNER_TEMP/app.log" 2>&1 &
           sleep 45
           grep -F '[ai]' "$RUNNER_TEMP/app.log" || true
+          # From its own folder, where its NPU part is (only looked at on Intel processors).
           if grep -q 'GenuineIntel' /proc/cpuinfo; then
-            grep -F "Intel's libraries" "$RUNNER_TEMP/app.log" | grep -q 'libze_intel_npu' || { echo "::error::The Intel NPU's driver isn't loaded from the AppImage"; exit 1; }
+            grep -F "Intel's libraries" "$RUNNER_TEMP/app.log" | grep -q 'WallReco/ai/openvino/libopenvino.so' || { echo "::error::OpenVINO isn't loaded from its own folder, so it won't find the Intel NPU"; exit 1; }
           fi
           import -window root "$RUNNER_TEMP/startup.png"
           pgrep -f WebKitWebProcess > /dev/null || { tail -40 "$RUNNER_TEMP/app.log"; echo "::error::The app isn't running"; exit 1; }
