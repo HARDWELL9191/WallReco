@@ -3,7 +3,6 @@
 
 import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import icon from "../assets/icon.png";
-import { native } from "../core/native";
 import { type Route, store, type Tab, useStore } from "../core/store";
 import { updater } from "../core/updater";
 import { clearCache } from "../core/wallhaven";
@@ -140,7 +139,7 @@ function CardMenu() {
       <div className="menu-divider" />
       {item("fullscreen", "View full screen", () => { store.viewer = w; store.notify(); })}
       {item("collection", "More like this", () => s.push({ kind: "browse", title: "More like this", q: `like:${w.id}`, sort: "relevance" }))}
-      {item("external", "Open on Wallhaven", () => void native.openUrl(w.url))}
+      {item("external", "Open on Wallhaven", () => void s.openPage(w.url))}
     </div>
   );
 }

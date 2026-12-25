@@ -3,7 +3,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Look } from "./rank";
 
 export type AiHardware = "auto" | "npu" | "gpu" | "cpu";
@@ -82,7 +81,7 @@ export const native: Native = {
   filesExist: (paths) => invoke("files_exist", { paths }),
   openFolder: (dir) => invoke("open_folder", { dir }),
   pickFolder: () => open({ directory: true, title: "Where wallpapers are saved" }) as Promise<string | null>,
-  openUrl: (url) => openUrl(url),
+  openUrl: (url) => invoke("open_page", { url }),
   fullscreen: (on) => invoke("full_screen", { on }),
   layerPrepare: () => invoke("layer_prepare"),
   layerOpen: () => invoke("layer_open"),

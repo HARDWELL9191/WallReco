@@ -199,6 +199,7 @@ export class Store {
       this.toast("Moved to the trash", "success");
     } catch (e) { this.toast(message(e), "error"); }
   }
+  async openPage(url: string) { try { await native.openUrl(url); } catch (e) { this.toast(message(e), "error"); } }
   async openFolder() { try { await native.openFolder(this.settings.dir); } catch (e) { this.toast(message(e), "error"); } }
 
   toast(text: string, tone: Toast["tone"] = "info", action?: Toast["action"], ms = tone === "error" ? 8000 : 4000) {

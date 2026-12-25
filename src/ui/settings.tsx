@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { type AiHardware, native } from "../core/native";
-import { message, type Unit, useStore } from "../core/store";
+import { message, store, type Unit, useStore } from "../core/store";
 import { syncer } from "../core/sync";
 import { updater } from "../core/updater";
 import { type MinRes, type Ratio, RATIOS } from "../core/wallhaven";
@@ -115,7 +115,7 @@ function SyncGroup() {
         <span>Type this code on GitHub, then allow WallReco</span>
         <strong>{code.code}</strong>
         <div className="row-line">
-          <button className="glass-button prominent" onClick={() => { void navigator.clipboard?.writeText(code.code).catch(() => {}); void native.openUrl(code.url); }}>Copy and open GitHub</button>
+          <button className="glass-button prominent" onClick={() => { void navigator.clipboard?.writeText(code.code).catch(() => {}); void store.openPage(code.url); }}>Copy and open GitHub</button>
           <button className="glass-button" onClick={() => syncer.cancel()}>Cancel</button>
         </div>
         <small className="muted">This page changes by itself when you're done.</small>

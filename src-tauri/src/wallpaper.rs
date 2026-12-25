@@ -20,23 +20,33 @@ pub fn set(path: &Path) -> Result<(), String> {
     linux::set(path, &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
 }
 
-/// Keeps the AppImage's own libraries and folders from another program.
+/// Keeps what the AppImage set up for itself (its libraries, its plugins, its Python) from another
+/// program: with those, KDE's tools and browsers don't start.
 #[cfg(not(windows))]
 pub fn clean(c: &mut std::process::Command) {
-    for k in [
-        "LD_LIBRARY_PATH", "LD_PRELOAD", "GTK_PATH", "GTK_EXE_PREFIX", "GTK_DATA_PREFIX", "GTK_IM_MODULE_FILE", "GDK_PIXBUF_MODULE_FILE",
-        "GIO_MODULE_DIR", "GIO_EXTRA_MODULES", "GSETTINGS_SCHEMA_DIR", "GDK_BACKEND", "QT_PLUGIN_PATH", "PYTHONHOME", "PYTHONPATH",
-    ] {
+    // Its own to begin with, or meaning nothing without it.
+    for k in ["LD_PRELOAD", "GTK_THEME", "GDK_BACKEND", "PYTHONDONTWRITEBYTECODE", "APPDIR", "APPIMAGE", "ARGV0", "OWD"] {
         c.env_remove(k);
     }
-    // The AppImage puts its own folders first here too (GNOME's settings schemas are found through one).
-    if let Ok(app) = std::env::var("APPDIR") {
-        for k in ["XDG_DATA_DIRS", "PATH"] {
-            let Ok(dirs) = std::env::var(k) else { continue };
-            let kept: Vec<&str> = dirs.split(':').filter(|d| !d.is_empty() && !d.starts_with(app.as_str())).collect();
-            if kept.is_empty() { c.env_remove(k); } else { c.env(k, kept.join(":")); }
-        }
+    let Some(app) = std::env::var("APPDIR").ok().filter(|a| a.len() > 1) else { return };
+    // Any list of folders loses the AppImage's; what the PC had in it stays.
+    for (k, v) in std::env::vars_os() {
+        let Some(v) = v.to_str().filter(|v| v.contains(&app)) else { continue };
+        match outside(v, &app) {
+            Some(kept) => c.env(&k, kept),
+            None => c.env_remove(&k),
+        };
     }
+    // It runs from inside the AppImage's folder, which is gone once WallReco closes.
+    if let Some(home) = std::env::var_os("HOME").filter(|h| Path::new(h).is_dir()) {
+        c.current_dir(home);
+    }
+}
+
+#[cfg(not(windows))]
+fn outside(list: &str, app: &str) -> Option<String> {
+    let kept: Vec<&str> = list.split(':').filter(|d| !d.is_empty() && !d.starts_with(app)).collect();
+    (!kept.is_empty()).then(|| kept.join(":"))
 }
 
 #[cfg(not(windows))]
@@ -129,6 +139,13 @@ mod tests {
         assert_eq!(detect("X-Cinnamon"), Desktop::Cinnamon);
         assert_eq!(detect("XFCE"), Desktop::Xfce);
         assert_eq!(detect("Hyprland"), Desktop::Other);
+    }
+
+    #[test]
+    fn keeps_the_appimage_to_itself() {
+        let app = "/tmp/.mount_WallReabc";
+        assert_eq!(super::outside("/tmp/.mount_WallReabc/usr/bin/:/usr/bin:/home/tim/bin", app).unwrap(), "/usr/bin:/home/tim/bin");
+        assert_eq!(super::outside("/tmp/.mount_WallReabc/usr/lib/:", app), None);
     }
 
     #[test]

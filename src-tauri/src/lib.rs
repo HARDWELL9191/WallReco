@@ -10,6 +10,7 @@ mod layer;
 #[path = "no_layer.rs"]
 mod layer;
 pub mod update;
+mod outside;
 mod recovery;
 mod secure;
 mod switch;
@@ -23,7 +24,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_opener::OpenerExt;
 use wallhaven::Wallhaven;
 
 type Res<T> = Result<T, String>;
@@ -140,10 +140,10 @@ fn files_exist(paths: Vec<String>) -> Vec<bool> {
 }
 
 #[tauri::command]
-fn open_folder(app: AppHandle, dir: Option<String>) -> Res<()> {
+async fn open_folder(app: AppHandle, dir: Option<String>) -> Res<()> {
     let dir = download_dir(&app, dir)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+    outside::open(&app, dir.to_string_lossy().into_owned()).await.map_err(|e| format!("Couldn't open the folder ({e}). It's {}", dir.display()))
 }
 
 type Ai<'a> = State<'a, Arc<ai::Engine>>;
@@ -339,7 +339,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            api_get, download, delete_file, set_wallpaper, full_screen, layer::layer_prepare, layer::layer_open, layer::layer_close, layer::layer_ready, default_dir, files_exist, open_folder, state_load, state_save,
+            api_get, download, delete_file, set_wallpaper, full_screen, layer::layer_prepare, layer::layer_open, layer::layer_close, layer::layer_ready, default_dir, files_exist, open_folder, outside::open_page, state_load, state_save,
             update_check, update_install, sync_who, sync_start, sync_finish, sync_pull, sync_push, sync_out, ai_look, ai_available, ai_set_hardware, ai_start,
             switch_status, switch_now, startup_get, startup_set, tray::closed
         ])

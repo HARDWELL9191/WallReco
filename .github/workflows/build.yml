@@ -204,6 +204,9 @@ jobs:
           ./WallReco-x86_64.AppImage --appimage-extract > /dev/null
           bundled=$(ls squashfs-root/usr/lib | grep -E "^(libGL|libGLX|libEGL|libgbm|libdrm|libglapi|libGLdispatch)\.so|mesa" || true)
           find squashfs-root -name model.onnx | grep -q . || { echo "::error::The AI model isn't in the AppImage"; exit 1; }
+          for f in libopenvino_intel_npu_plugin.so libze_loader.so.1 libze_intel_npu.so.1 libopenvino_intel_npu_compiler_loader.so libopenvino_intel_npu_compiler.so; do
+            readelf -d "squashfs-root/usr/lib/WallReco/ai/openvino/$f" | grep -q 'ORIGIN' || { echo "::error::$f for the Intel NPU isn't in the AppImage, or can't find the others"; exit 1; }
+          done
           find squashfs-root -name 'lib*appindicator3.so*' | grep -q . || { echo "::error::The tray's library isn't in the AppImage"; exit 1; }
           rm -rf squashfs-root
           [ -z "$bundled" ] || { echo "::error::The AppImage bundles graphics libraries: $bundled"; exit 1; }
@@ -217,8 +220,12 @@ jobs:
           # Settings as if categories were already picked, so Home and For You load.
           mkdir -p ~/.local/share/com.tim.wallreco
           echo '{"settings":{"interests":["nature","cars","anime","space"]}}' > ~/.local/share/com.tim.wallreco/wallreco.json
-          ./out/WallReco-x86_64.AppImage > "$RUNNER_TEMP/app.log" 2>&1 &
+          WALLRECO_AI_TRACE=1 ./out/WallReco-x86_64.AppImage > "$RUNNER_TEMP/app.log" 2>&1 &
           sleep 45
+          grep -F '[ai]' "$RUNNER_TEMP/app.log" || true
+          if grep -q 'GenuineIntel' /proc/cpuinfo; then
+            grep -F "Intel's libraries" "$RUNNER_TEMP/app.log" | grep -q 'libze_intel_npu' || { echo "::error::The Intel NPU's driver isn't loaded from the AppImage"; exit 1; }
+          fi
           import -window root "$RUNNER_TEMP/startup.png"
           pgrep -f WebKitWebProcess > /dev/null || { tail -40 "$RUNNER_TEMP/app.log"; echo "::error::The app isn't running"; exit 1; }
           vectors=$(stat -c %s ~/.local/share/com.tim.wallreco/pictures-tinyclip-v2.bin 2>/dev/null || echo 0)

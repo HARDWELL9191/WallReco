@@ -79,6 +79,8 @@ struct Runtime {
     gpu: Option<String>,
     /// Why an NPU or GPU wasn't found (shown when the CPU ends up running the model).
     notes: Vec<String>,
+    /// An Intel NPU that's in this PC but can't be used, and why.
+    npu_problem: Option<String>,
 }
 
 pub struct Paths {
@@ -272,11 +274,21 @@ impl Engine {
             .map(|n| dir.join("openvino").join(n))
             .find(|p| p.exists());
         trace(&format!("intel cpu: {}, OpenVINO plugin present: {}", intel_cpu(), openvino_plugin.is_some()));
+        let mut npu_problem = None;
         if let Some(plugin) = openvino_plugin.filter(|_| npu.is_none() && intel_cpu()) {
+            #[cfg(target_os = "linux")]
+            own_runtime(&dir.join("openvino"));
             match env.register_ep_library("openvino", &plugin) {
                 Ok(()) if env.devices().any(|d| is_openvino_npu(&d)) => npu = Some((NpuKind::OpenVino, "Intel NPU")),
                 Ok(()) => notes.push(NO_INTEL_NPU.to_string()),
                 Err(e) => notes.push(format!("OpenVINO plugin: {}", short_reason(&e.to_string()))),
+            }
+            #[cfg(target_os = "linux")]
+            {
+                trace(&format!("Intel's libraries: {}", intel_libraries()));
+                if npu.is_none() {
+                    npu_problem = unused_npu(std::path::Path::new("/"));
+                }
             }
         }
         // Any GPU (AMD, Nvidia, Intel, Qualcomm) through ONNX Runtime's WebGPU plugin: DirectX 12 on
@@ -296,7 +308,7 @@ impl Engine {
             }
         }
         trace(&format!("found NPU: {:?}, GPU: {gpu:?}", npu.as_ref().map(|(_, n)| *n)));
-        Ok(Runtime { env, npu, gpu, notes })
+        Ok(Runtime { env, npu, gpu, notes, npu_problem })
     }
 
     /// Starts the model on the chosen hardware. If that can't run it, the next best does (NPU, GPU,
@@ -318,7 +330,9 @@ impl Engine {
             match step {
                 Hardware::Npu => {
                     let Some((kind, name)) = &rt.npu else {
-                        if hardware == Hardware::Npu { failed.push("no NPU found".into()); }
+                        // This PC has one: say what keeps it from being used, on Automatic too.
+                        if let Some(p) = &rt.npu_problem { failed.push(p.clone()); }
+                        else if hardware == Hardware::Npu { failed.push("no NPU found".into()); }
                         continue;
                     };
                     // Whole model on the NPU first; then the NPU with the CPU covering any layer it can't run.
@@ -583,6 +597,47 @@ fn trace(step: &str) {
     }
 }
 
+/// Loads OpenVINO from its own folder before anything asks for it by name. The AppImage has another copy
+/// among its shared libraries, which would win, and OpenVINO looks for its NPU part next to itself.
+#[cfg(target_os = "linux")]
+fn own_runtime(dir: &Path) {
+    use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_NOW};
+    let Ok(files) = std::fs::read_dir(dir) else { return };
+    let names: Vec<PathBuf> = files.flatten().map(|f| f.path()).collect();
+    for start in ["libtbb.so.", "libopenvino.so."] {
+        for p in names.iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(start))) {
+            // SAFETY: Intel's own libraries, as shipped with the app; loading them only registers them.
+            match unsafe { Library::open(Some(p), RTLD_NOW | RTLD_GLOBAL) } {
+                Ok(l) => std::mem::forget(l),
+                Err(e) => trace(&format!("{}: {e}", p.display())),
+            }
+        }
+    }
+}
+
+/// For the trace: which of Intel's libraries are loaded, and from where.
+#[cfg(target_os = "linux")]
+fn intel_libraries() -> String {
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+    let mut all: Vec<&str> = maps.lines().filter_map(|l| l.split_whitespace().last()).filter(|p| p.contains("libopenvino") || p.contains("libze_")).collect();
+    all.dedup();
+    all.join(" ")
+}
+
+/// Why the Intel NPU that Linux knows of can't be used. None: there isn't one. (`root` is / but in tests.)
+#[cfg(target_os = "linux")]
+fn unused_npu(root: &Path) -> Option<String> {
+    let name = std::fs::read_dir(root.join("sys/class/accel")).ok()?.flatten().find(|d| {
+        std::fs::read_to_string(d.path().join("device/vendor")).is_ok_and(|v| v.trim() == "0x8086")
+    })?;
+    let device = root.join("dev/accel").join(name.file_name());
+    Some(match std::fs::OpenOptions::new().read(true).write(true).open(&device) {
+        Ok(_) => "Intel NPU: its driver didn't start".into(),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => format!("Intel NPU: no permission for /dev/accel/{}", name.file_name().to_string_lossy()),
+        Err(e) => format!("Intel NPU: {}", short_reason(&e.to_string())),
+    })
+}
+
 /// Whether this is an Intel processor (the only ones with an Intel NPU).
 fn intel_cpu() -> bool {
     #[cfg(target_arch = "x86_64")]
@@ -613,6 +668,22 @@ fn short_reason(e: &str) -> String {
 
 #[cfg(test)]
 mod reason_tests {
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn says_why_an_npu_is_unused() {
+        let root = std::env::temp_dir().join(format!("wallreco-npu-{}", std::process::id()));
+        assert_eq!(super::unused_npu(&root), None);
+        std::fs::create_dir_all(root.join("sys/class/accel/accel0/device")).unwrap();
+        std::fs::write(root.join("sys/class/accel/accel0/device/vendor"), "0x1022\n").unwrap();
+        assert_eq!(super::unused_npu(&root), None);
+        std::fs::write(root.join("sys/class/accel/accel0/device/vendor"), "0x8086\n").unwrap();
+        assert!(super::unused_npu(&root).unwrap().starts_with("Intel NPU: "));
+        std::fs::create_dir_all(root.join("dev/accel")).unwrap();
+        std::fs::write(root.join("dev/accel/accel0"), "").unwrap();
+        assert_eq!(super::unused_npu(&root).unwrap(), "Intel NPU: its driver didn't start");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn short() {
         let a = "/onnxruntime_src/onnxruntime/core/session/plugin_ep/ep_plugin_provider_interfaces.cc:71 virtual std::unique_ptr<onnxruntime::IExecutionProvider> onnxruntime::PluginExecutionProviderFactory::CreateProvider(const OrtSessionOptions&, const OrtLogger&) Error creating execution provider: [ONNXRuntimeError] : 2 : INVALID_ARGUMENT : WebGPU EP factory currently only supports one device at a time. )";

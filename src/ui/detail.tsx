@@ -1,7 +1,6 @@
 // One wallpaper: the picture large, what to do with it, its tags and colors, and more like it.
 
 import { useState } from "react";
-import { native } from "../core/native";
 import { useStore } from "../core/store";
 import { details, search, sizeLabel, type Wallpaper } from "../core/wallhaven";
 import { Chip, compact, kindName, Match, Progress, Shelf, useLoad, useMatch, WallCard } from "./components";
@@ -63,7 +62,7 @@ export function DetailPage({ hint }: { hint: Wallpaper }) {
           <Row label="Type">{kindName(w.category)}</Row>
           <Row label="Colors"><div className="palette">{w.colors.map((c) => <span key={c} style={{ background: c }} title={c} />)}</div></Row>
           <Row label="Added">{w.created_at.slice(0, 10)}{w.uploader && ` by ${w.uploader.username}`}</Row>
-          <Row label="Source"><button className="link-button" onClick={() => void native.openUrl(w.url)}>Open on Wallhaven</button></Row>
+          <Row label="Source"><button className="link-button" onClick={() => void s.openPage(w.url)}>Open on Wallhaven</button></Row>
         </aside>
       </div>
       {similar.length > 0 && <Shelf title="More like this" icon="collection" action={{ label: "See all", run: () => s.push({ kind: "browse", title: "More like this", q: `like:${w.id}`, sort: "relevance" }) }}>{similar.map((x) => <WallCard key={x.id} w={x} width={s.settings.cardSize} />)}</Shelf>}
