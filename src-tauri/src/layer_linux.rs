@@ -313,24 +313,32 @@ pub fn main_focused(app: &AppHandle, on: bool) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        // The click itself can come after this.
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        on_main(&app, |app| {
-            let state = app.state::<Layer>();
-            let (Some(main), Some(layer)) = (app.get_webview_window("main").and_then(|w| w.gtk_window().ok()), app.get_webview_window(NAME).and_then(|l| l.gtk_window().ok())) else { return };
-            if !state.open.load(SeqCst) || main.is_active() {
-                return;
+        // The click itself can come a little after this.
+        for last in [false, false, false, false, true] {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            let settled = on_main(&app, move |app| {
+                let state = app.state::<Layer>();
+                let (Some(main), Some(layer)) = (app.get_webview_window("main").and_then(|w| w.gtk_window().ok()), app.get_webview_window(NAME).and_then(|l| l.gtk_window().ok())) else { return true };
+                if !state.open.load(SeqCst) || main.is_active() {
+                    return true;
+                }
+                if state.pressed.lock().unwrap().is_some_and(|p| p.elapsed() < Duration::from_millis(900)) {
+                    crate::tray::trace("the picture was clicked");
+                    main.present();
+                    return true;
+                }
+                if last && state.inside.load(SeqCst) {
+                    crate::tray::trace("the picture makes way");
+                    state.aside.store(true, SeqCst);
+                    layer.hide();
+                }
+                last
+            })
+            .await;
+            if settled != Some(false) {
+                break;
             }
-            if state.pressed.lock().unwrap().is_some_and(|p| p.elapsed() < Duration::from_millis(900)) {
-                crate::tray::trace("the picture was clicked");
-                main.present();
-            } else if state.inside.load(SeqCst) {
-                crate::tray::trace("the picture makes way");
-                state.aside.store(true, SeqCst);
-                layer.hide();
-            }
-        })
-        .await;
+        }
     });
 }
 
