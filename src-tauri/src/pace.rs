@@ -45,6 +45,67 @@ pub fn full_speed(view: &webkit2gtk::WebView) {
     }
 }
 
+type TexParameter = unsafe extern "C" fn(u32, i32, u32, *mut i32);
+
+/// GTK's way of asking the graphics card about a picture, and what's there while the layer isn't being drawn.
+static ASK: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+unsafe extern "C" fn no_alpha(target: u32, level: i32, name: u32, value: *mut i32) {
+    const GL_TEXTURE_ALPHA_SIZE: u32 = 0x805F;
+    // SAFETY: what was there, called as it was going to be.
+    // It has to be back in its place meanwhile: the first one ever looks up the real one, puts that there, and
+    // calls whatever is there.
+    let Some(place) = ASK.get().copied().flatten().map(|p| p as *mut usize) else { return };
+    let ours = *place;
+    *place = ASKED.load(Relaxed);
+    let ask: TexParameter = std::mem::transmute(*place);
+    ask(target, level, name, value);
+    ASKED.store(*place, Relaxed);
+    *place = ours;
+    if name == GL_TEXTURE_ALPHA_SIZE && !value.is_null() {
+        *value = 0;
+    }
+}
+
+/// Main thread. For a see-through page that fills its window: puts its picture on the screen as it is.
+/// GTK sees it's see-through and, for every picture, first sends the graphics card a blank one of the window's
+/// size to put under it, from ordinary memory: 92 MB each at 4K, too slow for a smooth zoom. Told that it isn't,
+/// GTK copies the picture alone, and its see-through parts still are.
+pub fn nothing_under(view: &impl IsA<gtk::Widget>) {
+    let place = *ASK.get_or_init(|| {
+        // SAFETY: GTK has it loaded for as long as the program runs; it holds a function's address.
+        unsafe {
+            let lib = libloading::os::unix::Library::open(Some("libepoxy.so.0"), libc::RTLD_NOW | libc::RTLD_NOLOAD).ok()?;
+            let place = *lib.get::<*mut usize>(b"epoxy_glGetTexLevelParameteriv\0").ok()? as usize;
+            std::mem::forget(lib);
+            Some(place)
+        }
+    });
+    let Some(place) = place else { return };
+    let ours = no_alpha as TexParameter as usize;
+    // SAFETY: only GTK's drawing uses it, on this thread; it's put back as soon as the page is drawn.
+    view.connect_draw(move |_, _| {
+        let place = place as *mut usize;
+        unsafe {
+            if *place != ours {
+                ASKED.store(*place, Relaxed);
+                *place = ours;
+            }
+        }
+        gtk::glib::Propagation::Proceed
+    });
+    view.connect_local("draw", true, move |_| {
+        let place = place as *mut usize;
+        unsafe {
+            if *place == ours {
+                *place = ASKED.load(Relaxed);
+            }
+        }
+        Some(false.into())
+    });
+}
+
 /// WebKit's clock waits this long, on a thread of this name.
 const TICK: libc::c_long = 1_000_000_000 / 60 / 1_000_000 * 1_000_000;
 const CLOCK: &std::ffi::CStr = c"VBlankMonitor";

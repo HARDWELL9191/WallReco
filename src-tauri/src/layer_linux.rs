@@ -177,6 +177,7 @@ async fn prepare(app: &AppHandle) -> Result<bool, String> {
             layer
                 .with_webview(move |view| {
                     let view = view.inner();
+                    crate::pace::nothing_under(&view);
                     view.add_events(gtk::gdk::EventMask::BUTTON_PRESS_MASK | gtk::gdk::EventMask::ENTER_NOTIFY_MASK | gtk::gdk::EventMask::LEAVE_NOTIFY_MASK | gtk::gdk::EventMask::POINTER_MOTION_MASK);
                     let here = |app: &AppHandle, (x, y): (f64, f64)| {
                         let state = app.state::<Layer>();
