@@ -103,6 +103,12 @@ pub fn follow_pointer(main: &WebviewWindow) {
             at(&a, e.position());
             gtk::glib::Propagation::Proceed
         });
+        // Coming back from the layer it's here without having moved.
+        let a = app.clone();
+        view.connect_enter_notify_event(move |_, e| {
+            at(&a, e.position());
+            gtk::glib::Propagation::Proceed
+        });
         let a = app.clone();
         view.connect_leave_notify_event(move |_, _| {
             // Gone from the app, unless it's the layer that took it.
