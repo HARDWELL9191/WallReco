@@ -54,6 +54,10 @@ function Picture({ o, bar, close, gone }: { o: Open; bar: Bar; close: React.RefO
   const idle = useIdle();
   const back = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null), full = useRef<HTMLImageElement>(null), tools = useRef<HTMLDivElement>(null), toasts = useRef<HTMLDivElement>(null);
 
+  /** Set while the opening is being set up on its first frame: everything's drawn before it plays (Linux). */
+  const paused = useRef<Animation[] | null>(null);
+  const play = (a: Animation) => { if (paused.current) { a.pause(); paused.current.push(a); } return a; };
+
   /** The frame over a place on the screen: as large as covers it, and cut to it. */
   const over = (s: Spot) => {
     const d = devicePixelRatio, el = frame.current!, [fw, fh] = [el.offsetWidth, el.offsetHeight];
@@ -68,13 +72,13 @@ function Picture({ o, bar, close, gone }: { o: Open; bar: Bar; close: React.RefO
   /** Between its place on the page and full screen. Apart from the move itself, which the graphics card does alone. */
   const move = (s: Spot, open: boolean, duration: number) => {
     const p = over(s), all = { duration, easing: EASE, fill: "both" as const };
-    const go = (el: Element | null, from: Keyframe, to: Keyframe) => el!.animate(open ? [from, to] : [to, from], all);
+    const go = (el: Element | null, from: Keyframe, to: Keyframe) => play(el!.animate(open ? [from, to] : [to, from], all));
     if (p.cut) go(frame.current, { clipPath: p.cut }, { clipPath: "inset(0px 0px round 0px)" });
     else go(frame.current, { borderRadius: p.radius }, { borderRadius: "0px" });
     if (s.zoom !== 1) go(full.current, { transform: p.zoom }, { transform: "none" });
     return go(frame.current, { transform: p.transform }, { transform: "none" }).finished.catch(() => {});
   };
-  const fade = (el: HTMLElement | null, open: boolean, duration: number) => el?.animate([{ opacity: open ? 0 : 1 }, { opacity: open ? 1 : 0 }], { duration, fill: "both" }).finished
+  const fade = (el: HTMLElement | null, open: boolean, duration: number) => el && play(el.animate([{ opacity: open ? 0 : 1 }, { opacity: open ? 1 : 0 }], { duration, fill: "both" })).finished
     .then((a) => { if (open) a.cancel(); }).catch(() => {});
 
   useLayoutEffect(() => {
@@ -94,13 +98,22 @@ function Picture({ o, bar, close, gone }: { o: Open; bar: Bar; close: React.RefO
         // On the screen, exactly over the app's own, before it moves.
         await frames(2);
       }
-      if (LINUX) await drawing();
+      const covered = () => void tell({ t: "covered" });
       el.style.visibility = back.current!.style.visibility = tools.current!.style.visibility = "visible";
-      void tell({ t: "covered" });
-      if (!quick) {
+      if (quick) covered();
+      else {
+        if (LINUX) paused.current = []; else covered();
         void fade(back.current, true, 300);
         void fade(tools.current, true, 300);
-        await (o.from ? move(o.from, true, 520) : fade(el, true, 240));
+        const there = o.from ? move(o.from, true, 520) : fade(el, true, 240);
+        if (paused.current) {
+          const all = paused.current;
+          paused.current = null;
+          await drawing();
+          covered();
+          all.forEach((a) => a.play());
+        }
+        await there;
       }
       el.style.transform = el.style.borderRadius = el.style.clipPath = full.current!.style.transform = "";
       setSettled(true);
