@@ -31,6 +31,10 @@ pub struct Layer {
     entered: Mutex<Option<tokio::sync::oneshot::Sender<([f64; 2], Instant)>>>,
     /// The pointer is over the layer now.
     inside: AtomicBool,
+    /// When the layer was last clicked.
+    pressed: Mutex<Option<Instant>>,
+    /// Off the screen for another program, for now.
+    aside: AtomicBool,
     /// Where the app's page was on the screen when the pointer lay still.
     place: Mutex<Option<[f64; 2]>>,
 }
@@ -162,7 +166,7 @@ async fn prepare(app: &AppHandle) -> Result<bool, String> {
             layer
                 .with_webview(move |view| {
                     let view = view.inner();
-                    view.add_events(gtk::gdk::EventMask::ENTER_NOTIFY_MASK | gtk::gdk::EventMask::LEAVE_NOTIFY_MASK | gtk::gdk::EventMask::POINTER_MOTION_MASK);
+                    view.add_events(gtk::gdk::EventMask::BUTTON_PRESS_MASK | gtk::gdk::EventMask::ENTER_NOTIFY_MASK | gtk::gdk::EventMask::LEAVE_NOTIFY_MASK | gtk::gdk::EventMask::POINTER_MOTION_MASK);
                     let here = |app: &AppHandle, (x, y): (f64, f64)| {
                         let state = app.state::<Layer>();
                         state.inside.store(true, SeqCst);
@@ -179,6 +183,11 @@ async fn prepare(app: &AppHandle) -> Result<bool, String> {
                     let a = app.clone();
                     view.connect_motion_notify_event(move |_, e| {
                         here(&a, e.position());
+                        gtk::glib::Propagation::Proceed
+                    });
+                    let a = app.clone();
+                    view.connect_button_press_event(move |_, _| {
+                        *a.state::<Layer>().pressed.lock().unwrap() = Some(Instant::now());
                         gtk::glib::Propagation::Proceed
                     });
                     let a = app.clone();
@@ -278,6 +287,7 @@ pub fn hide(app: &AppHandle) {
         return;
     }
     state.inside.store(false, SeqCst);
+    state.aside.store(false, SeqCst);
     if let Some(w) = app.get_webview_window(NAME).and_then(|l| l.gtk_window().ok()) {
         w.hide();
     }
@@ -286,19 +296,42 @@ pub fn hide(app: &AppHandle) {
 }
 
 /// Another program was brought to the front on this screen: the picture makes way until the app is back.
-/// (The pointer on another screen means it's that one that's being used.)
+/// (The pointer on another screen means it's that one that's being used.) A click on the picture takes the
+/// keyboard from the app as well, on some desktops: then it's given back, for Esc.
 pub fn main_focused(app: &AppHandle, on: bool) {
     let state = app.state::<Layer>();
-    if !state.open.load(SeqCst) || (!on && !state.inside.load(SeqCst)) {
+    if !state.open.load(SeqCst) {
         return;
     }
-    if let Some(w) = app.get_webview_window(NAME).and_then(|l| l.gtk_window().ok()) {
-        if on {
-            w.show_all();
-        } else {
-            w.hide();
+    if on {
+        if state.aside.swap(false, SeqCst) {
+            if let Some(w) = app.get_webview_window(NAME).and_then(|l| l.gtk_window().ok()) {
+                w.show_all();
+            }
         }
+        return;
     }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // The click itself can come after this.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        on_main(&app, |app| {
+            let state = app.state::<Layer>();
+            let (Some(main), Some(layer)) = (app.get_webview_window("main").and_then(|w| w.gtk_window().ok()), app.get_webview_window(NAME).and_then(|l| l.gtk_window().ok())) else { return };
+            if !state.open.load(SeqCst) || main.is_active() {
+                return;
+            }
+            if state.pressed.lock().unwrap().is_some_and(|p| p.elapsed() < Duration::from_millis(900)) {
+                crate::tray::trace("the picture was clicked");
+                main.present();
+            } else if state.inside.load(SeqCst) {
+                crate::tray::trace("the picture makes way");
+                state.aside.store(true, SeqCst);
+                layer.hide();
+            }
+        })
+        .await;
+    });
 }
 
 /// Its page's process ended: without it, the app carries on.
