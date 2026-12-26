@@ -13,6 +13,18 @@ if (!isTauri() && import.meta.env.DEV) Object.assign(native, (await import("./de
 document.documentElement.classList.add(/Windows/.test(navigator.userAgent) || !isTauri() ? "platform-windows" : "platform-linux");
 window.addEventListener("contextmenu", (e) => e.preventDefault());
 
+/** WebKit (Linux) takes a moment over a window's first picture, and an animation runs on meanwhile. So it
+    starts once frames come quickly one after the other. */
+const drawing = async () => {
+  const until = performance.now() + 1500;
+  for (let quick = 0, last = 0; quick < 3 && performance.now() < until;) {
+    const t = await Promise.race([new Promise<number>(requestAnimationFrame), wait(400).then(() => 0)]);
+    quick = t && t - last < 45 ? quick + 1 : 0;
+    last = t;
+  }
+};
+const LINUX = document.documentElement.classList.contains("platform-linux");
+
 type Open = Extract<ToLayer, { t: "open" }>;
 const tell = (m: ToMain) => native.tell("main", m).catch(() => {});
 
@@ -82,6 +94,7 @@ function Picture({ o, bar, close, gone }: { o: Open; bar: Bar; close: React.RefO
         // On the screen, exactly over the app's own, before it moves.
         await frames(2);
       }
+      if (LINUX) await drawing();
       el.style.visibility = back.current!.style.visibility = tools.current!.style.visibility = "visible";
       void tell({ t: "covered" });
       if (!quick) {
