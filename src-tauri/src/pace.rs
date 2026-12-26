@@ -30,27 +30,44 @@ pub fn picture() -> i64 {
     }
 }
 
+/// What WebKit calls its wish to stay near 60.
+const NEAR_60: &std::ffi::CStr = c"PreferPageRenderingUpdatesNear60FPS";
+
 /// Main thread. As many pictures as the monitor shows, not near 60.
 pub fn full_speed(view: &webkit2gtk::WebView) {
     use gtk::glib::translate::ToGlibPtr;
     use webkit2gtk::WebViewExt;
-    use webkit2gtk_sys::*;
     let Some(settings) = WebViewExt::settings(view) else { return };
-    // SAFETY: the list is ours until it's let go, its features live as long as it does, and the settings outlive the call.
-    unsafe {
-        let all = webkit_settings_get_all_features();
-        if all.is_null() {
-            return;
-        }
-        for i in 0..webkit_feature_list_get_length(all) {
-            let feature = webkit_feature_list_get(all, i);
-            let name = webkit_feature_get_identifier(feature);
-            if !name.is_null() && std::ffi::CStr::from_ptr(name) == c"PreferPageRenderingUpdatesNear60FPSEnabled" {
-                webkit_settings_set_feature_enabled(settings.to_glib_none().0, feature, 0);
+    // SAFETY: the settings outlive the call.
+    let near = unsafe { not_near_60(settings.to_glib_none().0) };
+    crate::tray::trace(if near == Some(false) { "WebKit goes by the monitor" } else { "WebKit stays near 60 pictures a second" });
+}
+
+/// Whether WebKit still wants to stay near 60 afterwards; None if it doesn't know the wish by this name.
+///
+/// # Safety
+/// The settings must be WebKit's, or null to only look for the name.
+unsafe fn not_near_60(settings: *mut webkit2gtk_sys::WebKitSettings) -> Option<bool> {
+    use webkit2gtk_sys::*;
+    // The list is ours until it's let go, and its features live as long as it does.
+    let all = webkit_settings_get_all_features();
+    if all.is_null() {
+        return None;
+    }
+    let mut still = None;
+    for i in 0..webkit_feature_list_get_length(all) {
+        let feature = webkit_feature_list_get(all, i);
+        let name = webkit_feature_get_identifier(feature);
+        if !name.is_null() && std::ffi::CStr::from_ptr(name) == NEAR_60 {
+            still = Some(true);
+            if !settings.is_null() {
+                webkit_settings_set_feature_enabled(settings, feature, 0);
+                still = Some(webkit_settings_get_feature_enabled(settings, feature) != 0);
             }
         }
-        webkit_feature_list_unref(all);
     }
+    webkit_feature_list_unref(all);
+    still
 }
 
 type TexParameter = unsafe extern "C" fn(u32, i32, u32, *mut i32);
@@ -171,6 +188,13 @@ pub unsafe extern "C" fn nanosleep(time: *const libc::timespec, left: *mut libc:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Asks the WebKit that's here: a wrong name would do nothing, and nobody would see.
+    #[test]
+    fn webkit_knows_the_wish() {
+        // SAFETY: only looks. (Settings of its own need a screen.)
+        assert_eq!(unsafe { not_near_60(std::ptr::null_mut()) }, Some(true));
+    }
 
     #[test]
     fn keeps_the_monitors_step() {
