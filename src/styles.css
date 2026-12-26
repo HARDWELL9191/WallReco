@@ -672,3 +672,5 @@ html.layer, html.layer body { background: transparent !important; }
 .stage.held, .stage.held .stage-full { transform: none !important; }
 .stage:is(.frozen, .held) .stage-hint { opacity: 0 !important; transition: opacity 0.06s !important; }
 .stage:is(.frozen, .held) .stage-thumb { transform: scale(1.06) !important; }
+/* WebKit (Linux) otherwise draws the picture again, larger, in the middle of growing. */
+.layer.platform-linux :is(.viewer-frame, .viewer-full) { will-change: transform; }
