@@ -9,6 +9,8 @@ mod layer;
 #[cfg(not(windows))]
 #[path = "layer_linux.rs"]
 mod layer;
+#[cfg(target_os = "linux")]
+mod pace;
 pub mod update;
 mod outside;
 mod recovery;

@@ -117,7 +117,10 @@ pub fn follow_pointer(main: &WebviewWindow) {
         });
         // Coming back from the layer it's here without having moved.
         let a = app.clone();
-        view.connect_enter_notify_event(move |_, e| {
+        // (And the window may have come from another monitor.)
+        view.connect_map(crate::pace::follow);
+        view.connect_enter_notify_event(move |view, e| {
+            crate::pace::follow(view);
             at(&a, e.position());
             gtk::glib::Propagation::Proceed
         });

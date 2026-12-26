@@ -164,6 +164,7 @@ pub fn watch(window: &WebviewWindow) {
     let (app, layer) = (window.app_handle().clone(), window.label() == crate::layer::NAME);
     let _ = window.with_webview(move |view| {
         use webkit2gtk::WebViewExt;
+        crate::pace::full_speed(&view.inner());
         view.inner().connect_web_process_terminated(move |_, reason| {
             if layer {
                 // Off this event: the window can't go from inside it.

@@ -36,6 +36,9 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 [target.'cfg(target_os = "linux")'.dependencies]
 # Tauri's own version: noticing when the page's process dies.
 webkit2gtk = "=3.1.0"
+# How often it draws.
+libc = "0.2"
+webkit2gtk-sys = { version = "=3.1.0", features = ["v2_42"] }
 # Intel's NPU libraries from their own folder.
 libloading = "0.8"
 # Tauri's own version: the full-screen picture's window.
