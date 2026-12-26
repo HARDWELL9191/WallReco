@@ -1,11 +1,12 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { type AiHardware, native } from "../core/native";
-import { message, store, type Unit, useStore } from "../core/store";
+import { message, type Unit, useStore } from "../core/store";
 import { syncer } from "../core/sync";
 import { updater } from "../core/updater";
 import { type MinRes, type Ratio, RATIOS } from "../core/wallhaven";
 import { Group, PageHeader, Progress, Segmented } from "./components";
 import { Select } from "./select";
+import { SignInCode } from "./welcome";
 
 export function SettingsPage() {
   const s = useStore();
@@ -108,18 +109,10 @@ const Switch = ({ on, set, label, disabled }: { on: boolean; set: (on: boolean) 
 
 function SyncGroup() {
   useStore();
-  const { login, code, busy, last, error } = syncer;
+  const { login, code, busy, last, error, starting } = syncer;
   if (code) return (
     <Group title="Sync">
-      <div className="sync-code">
-        <span>Type this code on GitHub, then allow WallReco</span>
-        <strong>{code.code}</strong>
-        <div className="row-line">
-          <button className="glass-button prominent" onClick={() => { void navigator.clipboard?.writeText(code.code).catch(() => {}); void store.openPage(code.url); }}>Copy and open GitHub</button>
-          <button className="glass-button" onClick={() => syncer.cancel()}>Cancel</button>
-        </div>
-        <small className="muted">This page changes by itself when you're done.</small>
-      </div>
+      <SignInCode />
     </Group>
   );
   const synced = last ? `Synced at ${new Date(last).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : "Not synced yet";
@@ -127,7 +120,7 @@ function SyncGroup() {
     <Group title="Sync">
       <Row name={login ? `Signed in as ${login}` : "Favorites on all your PCs"} detail={error ?? (login ? (busy ? "Syncing" : synced) : "Favorites, Not for me and your categories, in a secret gist on your own GitHub")}>
         {login ? <div className="row-line"><button className="glass-button" disabled={busy} onClick={() => void syncer.now()}>Sync now</button><button className="glass-button" onClick={() => void syncer.signOut()}>Sign out</button></div>
-          : <button className="glass-button" onClick={() => void syncer.signIn()}>Sign in with GitHub</button>}
+          : <button className="glass-button" disabled={starting} onClick={() => void syncer.signIn()}>Sign in with GitHub</button>}
       </Row>
     </Group>
   );

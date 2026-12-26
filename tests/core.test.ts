@@ -54,6 +54,12 @@ test("two PCs become one: the newest change wins, also taking one off", () => {
   assert.deepEqual(read(""), { marks: {}, interests: null });
   assert.deepEqual(read('{"marks":{"../x":{"s":"f","at":1},"ok":{"s":"f","at":1}}}').marks, {});
 });
+test("skipping the categories never replaces picked ones", () => {
+  const picked: Shared = { marks: {}, interests: { list: ["anime", "cars", "oled"], at: 5 } }, skipped: Shared = { marks: {}, interests: { list: [], at: 90 } };
+  assert.deepEqual(merge(picked, skipped, 100).interests, picked.interests);
+  assert.deepEqual(merge(skipped, picked, 100).interests, picked.interests);
+  assert.equal(merge(skipped, skipped, 100).interests, null);
+});
 test("picks don't come ten of a kind in a row", () => {
   const out = mix([...Array(6)].map((_, i) => ({ from: "a", score: 90 - i * 0.1 })).concat([{ from: "b", score: 86 }]));
   assert.ok(out.findIndex((x) => x.from === "b") < 4);

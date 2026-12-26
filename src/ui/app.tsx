@@ -16,6 +16,7 @@ import { DownloadsPage, FavoritesPage, NotForMePage } from "./library";
 import { SettingsPage } from "./settings";
 import { Tabs } from "./tabs";
 import { LayerViewer, Viewer } from "./viewer";
+import { FirstStart } from "./welcome";
 
 export function App() {
   const s = useStore();
@@ -72,7 +73,7 @@ export function App() {
           })}
         </main>
       </div>
-      {(s.settings.interests === null || s.choosing) && <Interests />}
+      {s.settings.interests === null ? <FirstStart /> : s.choosing && <Interests />}
       {s.viewer && (s.layered ? <LayerViewer key={s.viewer.id} /> : <Viewer />)}
       <CardMenu />
       <Toasts />

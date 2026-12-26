@@ -141,10 +141,12 @@ export class Store {
   take(from: Shared) {
     const all = merge(from, this.shared());
     this.marks = all.marks;
-    if (all.interests && (all.interests.at > this.interestsAt || !this.settings.interests)) { this.settings = { ...this.settings, interests: all.interests.list }; this.interestsAt = all.interests.at; }
+    if (all.interests && (all.interests.at > this.interestsAt || !this.settings.interests?.length)) { this.settings = { ...this.settings, interests: all.interests.list }; this.interestsAt = all.interests.at; }
     this.#lists();
     this.save();
   }
+  /** Signing in: categories the account has already win over the ones picked on this PC before. */
+  joining() { this.interestsAt = Math.min(this.interestsAt, 1); this.save(); }
   /** Nothing For You should pick: what you have, and what you passed on. */
   hidden = () => new Set([...this.favorites, ...this.disliked, ...this.downloads.map((d) => d.w)].map((w) => w.id));
   downloaded = (id: string) => this.downloads.find((d) => d.w.id === id);

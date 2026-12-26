@@ -1,10 +1,10 @@
 // For You: the AI's picks, and choosing what you like (on first launch, and again from Settings).
 
 import { useCallback, useEffect, useState } from "react";
-import icon from "../assets/icon.png";
 import { CATEGORIES, GROUPS } from "../core/categories";
 import { reco } from "../core/reco";
 import { useStore } from "../core/store";
+import { syncer } from "../core/sync";
 import { Empty, ErrorNote, Grid, LoadMore, PageHeader, Shelf, Spinner, WallCard } from "./components";
 import { Icon } from "./icons";
 
@@ -61,9 +61,9 @@ export function Interests() {
     return () => window.removeEventListener("keydown", esc, true);
   });
   return (
-    <div className="interests" role="dialog" aria-modal="true" aria-label="What do you like?">
+    <div className={`interests ${first ? "first" : ""}`} role="dialog" aria-modal="true" aria-label="What do you like?">
       <div className="interests-scroll">
-        <header>{first && <img src={icon} alt="" />}<h1>{first ? "Welcome to WallReco" : "What do you like?"}</h1><p>Pick at least three. For You starts from these and gets better as you favorite things.</p></header>
+        <header><h1>What do you like?</h1><p>Pick at least three. For You starts from these and gets better as you favorite things.{syncer.login ? " They sync to all your PCs." : ""}</p></header>
         {GROUPS.map((g) => (
           <section key={g}>
             <h2>{g}</h2>

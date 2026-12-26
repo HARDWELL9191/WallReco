@@ -17,7 +17,8 @@ export function merge(a: Shared, b: Shared, now = Date.now()): Shared {
     // Something taken off is remembered for a year, so an old PC doesn't bring it back.
     if (m.s || now - m.at < YEAR) marks[id] = m;
   }
-  const i = [a.interests, b.interests].filter((x) => !!x).sort((x, y) => y.at - x.at)[0] ?? null;
+  // Skipping the question isn't an answer: it never replaces categories picked somewhere.
+  const i = [a.interests, b.interests].filter((x) => !!x?.list.length).sort((x, y) => y!.at - x!.at)[0] ?? null;
   return { marks, interests: i };
 }
 

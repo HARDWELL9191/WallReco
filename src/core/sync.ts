@@ -10,6 +10,10 @@ class Syncer {
   /** The code to type on GitHub while signing in. */
   code: { code: string; url: string } | null = null;
   busy = false;
+  /** Asking GitHub for a code. */
+  starting = false;
+  /** Looked up whether this PC is signed in. */
+  known = false;
   last = 0;
   error: string | null = null;
   #timer = 0;
@@ -18,7 +22,12 @@ class Syncer {
   #attempt = 0;
 
   async begin() {
+    // (A locked keyring asks for its password first: the first start doesn't wait for that.)
+    const slow = setTimeout(() => { this.known = true; store.notify(); }, 3000);
     this.login = await native.syncWho().catch(() => null);
+    clearTimeout(slow);
+    this.known = true;
+    store.notify();
     store.onChange = () => this.soon(2500);
     if (this.login) void this.now();
     setInterval(() => { if (this.login) void this.now(); }, 5 * 60_000);
@@ -58,16 +67,19 @@ class Syncer {
   async signIn() {
     const mine = ++this.#attempt;
     this.error = null;
+    this.starting = true;
+    store.notify();
     try {
-      const c = await native.syncStart();
+      const c = await native.syncStart().finally(() => { this.starting = false; });
       if (mine !== this.#attempt) return;
       this.code = c;
       store.notify();
       while (mine === this.#attempt) {
         await new Promise((r) => setTimeout(r, (c.interval + 1) * 1000));
         if (mine !== this.#attempt) return;
-        const login = await native.syncFinish(c.device);
-        if (login) { this.login = login; this.code = null; store.notify(); await this.now(); return; }
+        // Offline for a moment: the code is still good (when it runs out, GitHub says so).
+        const login = await native.syncFinish(c.device).catch((e) => { if (message(e).startsWith("Couldn't reach GitHub")) return null; throw e; });
+        if (login) { this.login = login; this.code = null; store.joining(); await this.now(); return; }
       }
     } catch (e) { if (mine === this.#attempt) { this.error = message(e); this.code = null; store.notify(); } }
   }
