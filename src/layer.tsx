@@ -17,7 +17,7 @@ window.addEventListener("contextmenu", (e) => e.preventDefault());
     starts once frames come quickly one after the other. */
 const drawing = async () => {
   const until = performance.now() + 1500;
-  for (let quick = 0, last = 0; quick < 3 && performance.now() < until;) {
+  for (let quick = 0, last = 0; quick < 2 && performance.now() < until;) {
     const t = await Promise.race([new Promise<number>(requestAnimationFrame), wait(400).then(() => 0)]);
     quick = t && t - last < 45 ? quick + 1 : 0;
     last = t;
@@ -56,6 +56,8 @@ function Picture({ o, bar, close, gone }: { o: Open; bar: Bar; close: React.RefO
 
   /** Set while the opening is being set up on its first frame: everything's drawn before it plays (Linux). */
   const paused = useRef<Animation[] | null>(null);
+  /** The opening's move, to its end. */
+  const grown = useRef<Promise<unknown> | null>(null);
   const play = (a: Animation) => { if (paused.current) { a.pause(); paused.current.push(a); } return a; };
 
   /** The frame over a place on the screen: as large as covers it, and cut to it. */
@@ -71,15 +73,17 @@ function Picture({ o, bar, close, gone }: { o: Open; bar: Bar; close: React.RefO
   };
   /** Between its place on the page and full screen. Apart from the move itself, which the graphics card does alone. */
   const move = (s: Spot, open: boolean, duration: number) => {
-    const p = over(s), all = { duration, easing: EASE, fill: "both" as const };
-    const go = (el: Element | null, from: Keyframe, to: Keyframe) => play(el!.animate(open ? [from, to] : [to, from], all));
+    // (WebKit forgets an animation's own curve once the graphics card runs it, but keeps to a keyframe's.)
+    const p = over(s), all = { duration, easing: LINUX ? "linear" : EASE, fill: "both" as const }, curve = LINUX ? { easing: EASE } : {};
+    const go = (el: Element | null, from: Keyframe, to: Keyframe) => play(el!.animate(open ? [{ ...from, ...curve }, to] : [{ ...to, ...curve }, from], all));
     if (p.cut) go(frame.current, { clipPath: p.cut }, { clipPath: "inset(0px 0px round 0px)" });
     else go(frame.current, { borderRadius: p.radius }, { borderRadius: "0px" });
     if (s.zoom !== 1) go(full.current, { transform: p.zoom }, { transform: "none" });
     return go(frame.current, { transform: p.transform }, { transform: "none" }).finished.catch(() => {});
   };
   const fade = (el: HTMLElement | null, open: boolean, duration: number) => el && play(el.animate([{ opacity: open ? 0 : 1 }, { opacity: open ? 1 : 0 }], { duration, fill: "both" })).finished
-    .then((a) => { if (open) a.cancel(); }).catch(() => {});
+    // (On Linux clearing it draws everything again: not while the picture's still growing.)
+    .then(async (a) => { if (LINUX) await grown.current; if (open) a.cancel(); }).catch(() => {});
 
   useLayoutEffect(() => {
     let closing = false;
@@ -106,6 +110,7 @@ function Picture({ o, bar, close, gone }: { o: Open; bar: Bar; close: React.RefO
         void fade(back.current, true, 300);
         void fade(tools.current, true, 300);
         const there = o.from ? move(o.from, true, 520) : fade(el, true, 240);
+        if (o.from) grown.current = there;
         if (paused.current) {
           const all = paused.current;
           paused.current = null;
@@ -150,7 +155,8 @@ function Picture({ o, bar, close, gone }: { o: Open; bar: Bar; close: React.RefO
     <div className={`viewer ${idle ? "idle" : ""}`} onClick={shut}>
       <div className="viewer-back" ref={back} />
       <div className="viewer-frame" ref={frame} style={{ width: `min(100vw, ${100 * ratio}vh)`, aspectRatio: ratio }}>
-        <img className="viewer-thumb" src={w.thumbs.original} alt="" />
+        {/* Under a sharp picture nobody sees it, and it takes WebKit a while to draw. */}
+        {!(LINUX && o.had) && <img className="viewer-thumb" src={w.thumbs.original} alt="" />}
         <img ref={full} className={`viewer-full ${o.had || (loaded && settled) ? "loaded" : ""}`} src={w.path} alt="" onLoad={() => setLoaded(true)} />
       </div>
       {!loaded && settled && <span className="viewer-wait"><span className="spinner" /></span>}
