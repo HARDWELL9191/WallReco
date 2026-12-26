@@ -1,0 +1,32 @@
+name: Fedora
+on: { push: { branches: [probe] } }
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    env: { VITE_APP_VERSION: 0.0.1, CARGO_PROFILE_RELEASE_LTO: "off", CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16" }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
+      - uses: actions/cache@v5
+        with: { path: "~/.cargo/registry\n~/.cargo/git\nsrc-tauri/target", key: "fedora-${{ github.run_id }}", restore-keys: fedora- }
+      - run: npm ci && npx vite build && mkdir -p src-tauri/resources/ai && echo none > src-tauri/resources/ai/none.txt
+      - run: cd src-tauri && cargo build --release --features tauri/custom-protocol
+      - uses: actions/upload-artifact@v7
+        with: { name: app, path: src-tauri/target/release/wallreco }
+  kde:
+    needs: app
+    runs-on: ubuntu-24.04
+    container: { image: "registry.fedoraproject.org/fedora:45", options: "--privileged" }
+    steps:
+      - run: dnf -y -q install procps-ng gcc kwin plasma-breeze ImageMagick python3-pillow python3-numpy python3-gobject webkit2gtk4.1 gtk-layer-shell dbus-daemon libayatana-appindicator-gtk3 mesa-dri-drivers mesa-libEGL libcap foot plasma-wayland-protocols-devel wayland-devel > /tmp/dnf.log 2>&1 || (tail -20 /tmp/dnf.log; exit 1)
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with: { name: app, path: app }
+      - name: Test
+        run: |
+          rpm -q kwin gtk-layer-shell webkit2gtk4.1 | sed 's/^/STEP /'
+          chmod +x app/wallreco; set +e; A=$PWD/app/wallreco
+          bash .github/kde.sh $A Q "--width 1600 --height 900 --scale 1.2"; true

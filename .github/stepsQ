@@ -1,0 +1,3 @@
+m 960 540; sleep .5; m 376 349; sleep .3; c; sleep 2; m 680 330; sleep .3; c; sleep 4; m 1000 420; sleep 2; rec a 7; c; sleep 3; esc; wait $F
+rec b 14; for i in $(seq 24); do c; sleep .$((RANDOM%5+1)); done; sleep 3; esc; wait $F; shot mash
+c; sleep 3; esc; sleep 2; foot >/dev/null 2>&1 & sleep 5; shot foot; pkill foot; sleep 2; c; sleep 3; shot open; esc; sleep 2; m 376 349; sleep .3; c; sleep 2; shot list
