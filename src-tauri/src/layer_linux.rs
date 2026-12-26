@@ -17,6 +17,10 @@ pub const NAME: &str = "layer";
 /// Unused this long, it's closed for good, with the memory its page takes.
 const KEEP: Duration = Duration::from_secs(120);
 
+/// Closed, it stays on the screen this long: empty, and the pointer goes through it. Making its surface anew
+/// for every look is hundreds of megabytes each time (at 4K), and the whole desktop stops for that.
+const STAY: Duration = Duration::from_secs(20);
+
 #[derive(Default)]
 pub struct Layer {
     making: tokio::sync::Mutex<()>,
@@ -25,6 +29,10 @@ pub struct Layer {
     /// It's over the screen.
     open: AtomicBool,
     uses: AtomicU64,
+    /// How often it was closed.
+    stays: AtomicU64,
+    /// The monitor it's on, as the desktop names it, while it's up.
+    on: Mutex<Option<usize>>,
     /// Where the pointer was last over the app's page, and when.
     pointer: Mutex<Option<([f64; 2], Instant)>>,
     /// Told where the pointer is over the layer, once it is.
@@ -232,6 +240,7 @@ fn clean_up_later(app: &AppHandle) {
 }
 
 fn destroy(app: &AppHandle) {
+    *app.state::<Layer>().on.lock().unwrap() = None;
     if let Some(w) = app.get_webview_window(NAME) {
         let _ = w.destroy();
     }
@@ -265,14 +274,24 @@ async fn open(app: &AppHandle) -> Result<Option<Place>, String> {
         let monitor = main.display().monitor_at_window(&main.window()?)?;
         let (size, scale) = (monitor.geometry(), main.scale_factor() as f64);
         app.state::<Layer>().open.store(true, SeqCst);
-        unsafe { (shell()?.monitor)(layer.upcast_ref::<gtk::Window>().as_ptr(), monitor.as_ptr()) };
-        layer.show_all();
+        let state = app.state::<Layer>();
+        let (this, before) = (monitor.as_ptr() as usize, *state.on.lock().unwrap());
+        if before.is_some_and(|b| b != this) {
+            layer.hide();
+        }
+        if before != Some(this) || !layer.is_visible() {
+            unsafe { (shell()?.monitor)(layer.upcast_ref::<gtk::Window>().as_ptr(), monitor.as_ptr()) };
+            layer.show_all();
+            *state.on.lock().unwrap() = Some(this);
+        }
+        solid(&layer, true);
         Some((size.width() as f64, size.height() as f64, scale))
     })
     .await
     .flatten()
     .ok_or("couldn't show it")?;
     let over_app = *state.pointer.lock().unwrap();
+    look_again(app).await;
     let over_layer = tokio::time::timeout(Duration::from_millis(400), entered).await.ok().and_then(Result::ok);
     let place = over_app.zip(over_layer).map(|(a, l)| page_place(a, l, &mut state.place.lock().unwrap()));
     crate::tray::trace(&format!("layer up, app's page at {place:?}"));
@@ -288,10 +307,90 @@ pub fn hide(app: &AppHandle) {
     }
     state.inside.store(false, SeqCst);
     state.aside.store(false, SeqCst);
+    let main = app.get_webview_window("main").and_then(|m| m.gtk_window().ok()).is_some_and(|w| w.is_active());
+    if !main {
+        off(app);
+    } else if let Some(w) = app.get_webview_window(NAME).and_then(|l| l.gtk_window().ok()) {
+        solid(&w, false);
+        let (app, mine) = (app.clone(), state.stays.fetch_add(1, SeqCst) + 1);
+        tauri::async_runtime::spawn(async move {
+            look_again(&app).await;
+            tokio::time::sleep(STAY).await;
+            on_main(&app, move |app| {
+                let state = app.state::<Layer>();
+                if state.stays.load(SeqCst) == mine && !state.open.load(SeqCst) {
+                    off(&app);
+                }
+            })
+            .await;
+        });
+    }
+    crate::tray::trace("layer closed");
+}
+
+/// Main thread. The pointer lands on it, or goes through.
+fn solid(layer: &gtk::ApplicationWindow, on: bool) {
+    if let Some(w) = layer.window() {
+        let all = gtk::cairo::RectangleInt::new(0, 0, i16::MAX as i32, i16::MAX as i32);
+        let region = if on { gtk::cairo::Region::create_rectangle(&all) } else { gtk::cairo::Region::create() };
+        w.input_shape_combine_region(&region, 0, 0);
+        // It counts from the next picture on.
+        layer.queue_draw();
+    }
+}
+
+thread_local! {
+    /// One see-through pixel. A desktop looks again at what's under the pointer when a surface comes or
+    /// goes, but not when one starts taking the pointer.
+    static SPECK: std::cell::RefCell<Option<gtk::Window>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Main thread.
+fn speck(on: bool) {
+    SPECK.with(|speck| {
+        let mut speck = speck.borrow_mut();
+        if speck.is_none() {
+            let Some(s) = shell() else { return };
+            let w = gtk::Window::new(gtk::WindowType::Toplevel);
+            w.set_app_paintable(true);
+            w.set_visual(gtk::prelude::WidgetExt::screen(&w).and_then(|s| s.rgba_visual()).as_ref());
+            w.set_size_request(1, 1);
+            w.set_accept_focus(false);
+            let raw: Window = w.as_ptr();
+            // SAFETY: as in `prepare`.
+            unsafe {
+                (s.init)(raw);
+                (s.namespace)(raw, c"on-screen-display".as_ptr());
+                (s.layer)(raw, OVERLAY);
+                (s.anchor)(raw, 0, 1);
+                (s.anchor)(raw, 2, 1);
+                (s.zone)(raw, -1);
+                (s.keyboard)(raw, 0);
+            }
+            *speck = Some(w);
+        }
+        if let Some(w) = speck.as_ref() {
+            if on { w.show_all() } else { w.hide() }
+        }
+    });
+}
+
+/// The layer's new shape is on the screen by the next picture: then the desktop looks again.
+async fn look_again(app: &AppHandle) {
+    tokio::time::sleep(Duration::from_millis(24)).await;
+    on_main(app, |app| speck(app.state::<Layer>().open.load(SeqCst))).await;
+}
+
+/// Main thread. Its surface goes, and with it the memory.
+fn off(app: &AppHandle) {
+    if app.state::<Layer>().on.lock().unwrap().take().is_none() {
+        return;
+    }
     if let Some(w) = app.get_webview_window(NAME).and_then(|l| l.gtk_window().ok()) {
         w.hide();
     }
-    crate::tray::trace("layer hidden");
+    speck(false);
+    crate::tray::trace("layer off the screen");
     clean_up_later(app);
 }
 
@@ -301,6 +400,10 @@ pub fn hide(app: &AppHandle) {
 pub fn main_focused(app: &AppHandle, on: bool) {
     let state = app.state::<Layer>();
     if !state.open.load(SeqCst) {
+        // Empty, it has no business over another program.
+        if !on {
+            off(app);
+        }
         return;
     }
     if on {
