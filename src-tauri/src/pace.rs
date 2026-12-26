@@ -5,8 +5,10 @@
 //! after 2.52 runs that clock at the monitor's rate too.)
 
 use gtk::prelude::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 /// The monitor's rate, in thousandths of a hertz; 0 if it isn't known.
 static RATE: AtomicU32 = AtomicU32::new(0);
@@ -68,6 +70,185 @@ unsafe fn not_near_60(settings: *mut webkit2gtk_sys::WebKitSettings) -> Option<b
     }
     webkit_feature_list_unref(all);
     still
+}
+
+/// GTK's own limit of 60 pictures a second. GTK lets the next one wait for a refresh interval, and learns
+/// that interval only from windows it draws with the processor; for one drawn with OpenGL, as the page is,
+/// it stays at a fixed 16.667 ms whatever the monitor does. Here it's told, for every picture. Half the
+/// monitor's interval: WebKit already makes one picture per refresh, and GTK's share is to hand it over at
+/// once, not to wait for a clock of its own that isn't in step with the monitor.
+pub fn no_gtk_limit(view: &impl IsA<gtk::Widget>) {
+    let done = Cell::new(false);
+    view.connect_draw(move |v, _| {
+        if !done.get() {
+            if let Some(clock) = v.frame_clock() {
+                done.set(true);
+                clock.connect_after_paint(|clock| {
+                    if RATE.load(Relaxed) > 0 {
+                        if let Some(timings) = clock.current_timings() {
+                            tell_interval(&timings, picture() / 2);
+                        }
+                    }
+                });
+            }
+        }
+        gtk::glib::Propagation::Proceed
+    });
+}
+
+/// The start of GTK 3's GdkFrameTimings (gdkframeclockprivate.h; the same in all of 3.24).
+#[repr(C)]
+struct Timings {
+    ref_count: u32,
+    frame_counter: i64,
+    cookie: u64,
+    frame_time: i64,
+    smoothed_frame_time: i64,
+    drawn_time: i64,
+    presentation_time: i64,
+    refresh_interval: i64,
+}
+
+/// Fills in the interval GTK left at 0. Only where the fields are where they're expected: GTK's own
+/// functions have to say the same as what's read here, before and after.
+fn tell_interval(timings: &gtk::gdk::FrameTimings, interval: i64) -> bool {
+    use gtk::glib::translate::ToGlibPtr;
+    let raw: *mut gtk::gdk::ffi::GdkFrameTimings = timings.to_glib_none().0;
+    // SAFETY: GTK's live timings, on its own thread; at least this long in GTK 3.24, and checked below.
+    unsafe {
+        use gtk::gdk::ffi::*;
+        let t = raw as *mut Timings;
+        let known = (*t).frame_counter == gdk_frame_timings_get_frame_counter(raw)
+            && (*t).frame_time == gdk_frame_timings_get_frame_time(raw)
+            && (*t).presentation_time == gdk_frame_timings_get_presentation_time(raw)
+            && (*t).refresh_interval == gdk_frame_timings_get_refresh_interval(raw)
+            && (*t).frame_time != 0;
+        if !known || (*t).refresh_interval != 0 {
+            return false; // (or GTK knows it itself)
+        }
+        (*t).refresh_interval = interval;
+        if gdk_frame_timings_get_refresh_interval(raw) != interval {
+            (*t).refresh_interval = 0;
+            return false;
+        }
+        true
+    }
+}
+
+/// Keeps `follow` up to date while the page draws: Wayland doesn't say so when a window moves to another
+/// monitor. Looked up once a second at most.
+pub fn keep_following(view: &impl IsA<gtk::Widget>) {
+    let last = Cell::new(None::<std::time::Instant>);
+    view.connect_draw(move |v, _| {
+        if last.get().is_none_or(|t| t.elapsed().as_millis() >= 1000) {
+            last.set(Some(std::time::Instant::now()));
+            follow(v);
+        }
+        gtk::glib::Propagation::Proceed
+    });
+}
+
+/// Watches whether the refreshes WebKit waits for are those of the monitor the window is on. WebKit
+/// picks a monitor when the window opens, and on Wayland it can be another one: with a 60 Hz monitor
+/// next to a 165 Hz one the page ran at 60 on the fast one. Then its own clock takes over, at the rate
+/// of the window's monitor.
+#[derive(Default)]
+struct Check {
+    /// The window's monitor when this began (thousandths of a hertz).
+    rate: u32,
+    last: Option<Instant>,
+    /// Time between refreshes, added up, and how many.
+    total: Duration,
+    count: u32,
+    /// Some: the refreshes are another monitor's, and the next one of our own is due then.
+    own: Option<Instant>,
+}
+
+impl Check {
+    /// The rate is this now: what was found out about another one doesn't count.
+    fn begin(&mut self, rate: u32) {
+        if self.rate != rate {
+            *self = Self { rate, ..Self::default() };
+        }
+    }
+    /// A refresh came. True: these can't be this monitor's.
+    fn came(&mut self, now: Instant) -> bool {
+        if let Some(last) = self.last.replace(now) {
+            let gap = now - last;
+            // (Longer: WebKit had stopped listening, or the screen was off.)
+            if gap < Duration::from_millis(60) {
+                self.total += gap;
+                self.count += 1;
+            }
+        }
+        if self.count < 24 {
+            return false;
+        }
+        let hz = self.count as f64 / self.total.as_secs_f64().max(1e-6);
+        (self.total, self.count) = (Duration::ZERO, 0);
+        let wanted = self.rate as f64 / 1000.0;
+        let wrong = !(wanted * 0.93..=wanted * 1.07).contains(&hz);
+        if wrong {
+            crate::tray::trace(&format!("WebKit goes by a {hz:.0} Hz monitor, the window's has {wanted:.0} Hz: going by the window's"));
+        }
+        wrong
+    }
+}
+thread_local! {
+    /// One for each of WebKit's clocks: each waits on a thread of its own, and for a while after the window
+    /// moved to another monitor there are two.
+    static CHECK: RefCell<Check> = RefCell::default();
+}
+
+/// When the next refresh is due (a stall doesn't cause a burst afterwards).
+fn next_due(due: Instant, now: Instant, period: Duration) -> Instant {
+    if due + period <= now { now + period } else { due + period }
+}
+
+/// drmVBlank: the request (kind, sequence, signal) and the reply share memory.
+#[repr(C)]
+pub struct VBlank {
+    kind: u32,
+    sequence: u32,
+    signal_or_seconds: libc::c_ulong,
+    microseconds: libc::c_long,
+}
+
+/// The program's own `drmWaitVBlank`, found by WebKit before libdrm's: the same, unless the refreshes it waits for
+/// are another monitor's.
+///
+/// # Safety
+/// As libdrm's.
+#[no_mangle]
+pub unsafe extern "C" fn drmWaitVBlank(fd: libc::c_int, vblank: *mut VBlank) -> libc::c_int {
+    type Wait = unsafe extern "C" fn(libc::c_int, *mut VBlank) -> libc::c_int;
+    static REAL: OnceLock<Option<Wait>> = OnceLock::new();
+    // (Sequence 1 is WebKit's "wake me at the next refresh".)
+    let (next, rate) = (vblank.as_ref().is_some_and(|v| v.sequence == 1), RATE.load(Relaxed));
+    if next && rate > 0 {
+        let wait = CHECK.with(|check| {
+            let mut check = check.borrow_mut();
+            check.begin(rate);
+            let due = next_due(check.own?, Instant::now(), Duration::from_nanos(1_000_000_000_000 / rate as u64));
+            check.own = Some(due);
+            Some(due)
+        });
+        if let Some(due) = wait {
+            std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            return 0;
+        }
+    }
+    let real = REAL.get_or_init(|| std::mem::transmute(libc::dlsym(libc::RTLD_NEXT, c"drmWaitVBlank".as_ptr())));
+    let result = real.map(|f| f(fd, vblank)).unwrap_or(-1);
+    if next && rate > 0 && result == 0 {
+        CHECK.with(|check| {
+            let (mut check, now) = (check.borrow_mut(), Instant::now());
+            if check.came(now) {
+                check.own = Some(now);
+            }
+        });
+    }
+    result
 }
 
 type TexParameter = unsafe extern "C" fn(u32, i32, u32, *mut i32);
@@ -205,5 +386,24 @@ mod tests {
         // After a pause it starts over.
         assert_eq!(due(1_000_000_000, 1_100_000_000, 165_000), 1_100_000_000 + step);
         assert_eq!(TICK, 16_000_000);
+    }
+
+    #[test]
+    fn another_monitors_refreshes_are_noticed() {
+        let run = |hz: f64, rate: u32| {
+            let (mut c, mut t) = (Check::default(), Instant::now());
+            c.begin(rate);
+            (0..60).any(|i| {
+                // (a little uneven, and a pause in the middle)
+                t += Duration::from_secs_f64(1.0 / hz + if i % 2 == 0 { 0.0004 } else { -0.0004 } + if i == 30 { 2.0 } else { 0.0 });
+                c.came(t)
+            })
+        };
+        assert!(run(60.0, 165_000)); // the slow monitor's clock on the fast one
+        assert!(run(165.0, 60_000)); // and the other way round
+        assert!(run(82.5, 165_000));
+        assert!(!run(165.0, 164_998));
+        assert!(!run(59.94, 60_000));
+        assert!(!run(143.973, 143_973));
     }
 }

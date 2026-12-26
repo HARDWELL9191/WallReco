@@ -455,6 +455,8 @@ html.platform-linux body, html.platform-linux h1, html.platform-linux h2, html.p
 .toggle-row > .select-button { flex: none; max-width: 60%; }
 .panel:not(.welcome-card) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .card-status, .card-more, .bubble { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: rgba(20, 20, 26, 0.62); }
+/* A button's glass only while it's shown: a hidden one's blur is still a layer of its own, on every picture. */
+.card-cover:not(:hover, :focus-within) .card-play:not(.busy) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .shelf { content-visibility: auto; contain-intrinsic-size: auto 340px; }
 .card { contain: layout style; }
 .scroll { will-change: scroll-position; overscroll-behavior: contain; }

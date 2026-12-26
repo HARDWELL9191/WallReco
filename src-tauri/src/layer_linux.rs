@@ -119,6 +119,8 @@ pub fn follow_pointer(main: &WebviewWindow) {
         let a = app.clone();
         // (And the window may have come from another monitor.)
         view.connect_map(crate::pace::follow);
+        crate::pace::keep_following(&view);
+        crate::pace::no_gtk_limit(&view);
         crate::wheel::smooth(&view);
         crate::pace::nothing_under(&view);
         view.connect_enter_notify_event(move |view, e| {
@@ -180,6 +182,7 @@ async fn prepare(app: &AppHandle) -> Result<bool, String> {
                 .with_webview(move |view| {
                     let view = view.inner();
                     crate::pace::nothing_under(&view);
+                    crate::pace::no_gtk_limit(&view);
                     view.add_events(gtk::gdk::EventMask::BUTTON_PRESS_MASK | gtk::gdk::EventMask::ENTER_NOTIFY_MASK | gtk::gdk::EventMask::LEAVE_NOTIFY_MASK | gtk::gdk::EventMask::POINTER_MOTION_MASK);
                     let here = |app: &AppHandle, (x, y): (f64, f64)| {
                         let state = app.state::<Layer>();
