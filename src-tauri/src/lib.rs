@@ -11,6 +11,8 @@ mod layer;
 mod layer;
 #[cfg(target_os = "linux")]
 mod pace;
+#[cfg(target_os = "linux")]
+mod wheel;
 pub mod update;
 mod outside;
 mod recovery;

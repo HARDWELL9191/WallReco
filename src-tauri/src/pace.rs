@@ -22,6 +22,14 @@ pub fn follow(widget: &impl IsA<gtk::Widget>) {
     }
 }
 
+/// How long the monitor shows a picture, in microseconds.
+pub fn picture() -> i64 {
+    match RATE.load(Relaxed) {
+        0 => 16_667,
+        rate => 1_000_000_000 / rate as i64,
+    }
+}
+
 /// Main thread. As many pictures as the monitor shows, not near 60.
 pub fn full_speed(view: &webkit2gtk::WebView) {
     use gtk::glib::translate::ToGlibPtr;
@@ -68,10 +76,10 @@ unsafe extern "C" fn no_alpha(target: u32, level: i32, name: u32, value: *mut i3
     }
 }
 
-/// Main thread. For a see-through page that fills its window: puts its picture on the screen as it is.
-/// GTK sees it's see-through and, for every picture, first sends the graphics card a blank one of the window's
-/// size to put under it, from ordinary memory: 92 MB each at 4K, too slow for a smooth zoom. Told that it isn't,
-/// GTK copies the picture alone, and its see-through parts still are.
+/// Main thread. For a page that has nothing of the window's own under it: puts its picture on the screen as it is.
+/// GTK sees the picture could be see-through and, every time, first sends the graphics card a blank one of the
+/// window's size to put under it, from ordinary memory: 92 MB each for a full screen at 4K, too slow for smooth
+/// motion. Told that it isn't, GTK copies the picture alone, and its see-through parts still are.
 pub fn nothing_under(view: &impl IsA<gtk::Widget>) {
     let place = *ASK.get_or_init(|| {
         // SAFETY: GTK has it loaded for as long as the program runs; it holds a function's address.

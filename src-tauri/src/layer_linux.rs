@@ -119,6 +119,8 @@ pub fn follow_pointer(main: &WebviewWindow) {
         let a = app.clone();
         // (And the window may have come from another monitor.)
         view.connect_map(crate::pace::follow);
+        crate::wheel::smooth(&view);
+        crate::pace::nothing_under(&view);
         view.connect_enter_notify_event(move |view, e| {
             crate::pace::follow(view);
             at(&a, e.position());
