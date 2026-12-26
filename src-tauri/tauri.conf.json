@@ -38,6 +38,7 @@
     "longDescription": "Browse, download and set 4K-and-up wallpapers from Wallhaven.",
     "copyright": "Unofficial Wallhaven client",
     "category": "Graphics and Design",
+    "linux": { "appimage": { "files": { "/usr/lib/libgtk-layer-shell.so.0": "/usr/lib/x86_64-linux-gnu/libgtk-layer-shell.so.0" } } },
     "windows": { "nsis": { "installerIcon": "icons/icon.ico", "installMode": "currentUser", "displayLanguageSelector": false } }
   }
 }

@@ -38,6 +38,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 webkit2gtk = "=3.1.0"
 # Intel's NPU libraries from their own folder.
 libloading = "0.8"
+# Tauri's own version: the full-screen picture's window.
+gtk = "0.19"
 # The GitHub sign-in in the desktop keyring.
 secret-service = { version = "5.2", features = ["rt-tokio-crypto-rust"] }
 

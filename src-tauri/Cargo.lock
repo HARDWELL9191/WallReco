@@ -4600,6 +4600,7 @@ dependencies = [
 name = "wallreco"
 version = "1.0.0"
 dependencies = [
+ "gtk",
  "image",
  "libloading 0.8.9",
  "ort",

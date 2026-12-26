@@ -161,10 +161,18 @@ pub fn watch(window: &WebviewWindow) {
 /// Watches the window's web engine from now on.
 #[cfg(target_os = "linux")]
 pub fn watch(window: &WebviewWindow) {
-    let app = window.app_handle().clone();
+    let (app, layer) = (window.app_handle().clone(), window.label() == crate::layer::NAME);
     let _ = window.with_webview(move |view| {
         use webkit2gtk::WebViewExt;
-        view.inner().connect_web_process_terminated(move |_, reason| page_lost(&app, format!("web process ended: {reason:?}")));
+        view.inner().connect_web_process_terminated(move |_, reason| {
+            if layer {
+                // Off this event: the window can't go from inside it.
+                let app = app.clone();
+                gtk::glib::idle_add_local_once(move || crate::layer::lost(&app));
+            } else {
+                page_lost(&app, format!("web process ended: {reason:?}"));
+            }
+        });
     });
 }
 

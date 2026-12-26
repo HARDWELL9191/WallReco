@@ -47,6 +47,8 @@ pub fn window(app: &AppHandle) -> tauri::Result<()> {
     let window = window.background_color(tauri::window::Color(0, 0, 0, 255));
     let window = window.build()?;
     crate::recovery::watch(&window);
+    #[cfg(not(windows))]
+    crate::layer::follow_pointer(&window);
     // A page that never comes still gets a window, so there's something to see and close.
     let app = app.clone();
     std::thread::spawn(move || {
@@ -129,6 +131,10 @@ pub fn on_window(window: &tauri::Window, event: &WindowEvent) {
         }
         _ => {}
     }
+    #[cfg(not(windows))]
+    if let (WindowEvent::Focused(on), "main") = (event, window.label()) {
+        crate::layer::main_focused(app, *on);
+    }
     if let WindowEvent::CloseRequested { api, .. } = event {
         trace("close asked");
         api.prevent_close();
@@ -159,11 +165,8 @@ fn close(app: &AppHandle, to_tray: bool) {
     let window = app.get_webview_window("main");
     state.saved.store(window.is_none() || !state.page.load(SeqCst), SeqCst);
     if let Some(w) = &window {
-        #[cfg(windows)]
-        {
-            let a = app.clone();
-            let _ = app.run_on_main_thread(move || crate::layer::hide(&a));
-        }
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || crate::layer::hide(&a));
         let _ = w.hide();
         trace("hidden");
         let _ = app.emit("closing", ());

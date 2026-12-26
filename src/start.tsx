@@ -33,7 +33,8 @@ window.addEventListener("pointermove", (e) => {
   el.style.setProperty("--my", `${e.clientY - r.top}px`);
 }, { passive: true });
 
-store.layered = isTauri() ? /Windows/.test(navigator.userAgent) : import.meta.env.DEV && location.search === "?windows";
+// (On Linux not every desktop can: the first try says so.)
+store.layered = isTauri() || import.meta.env.DEV && location.search === "?windows";
 await store.load();
 void native.aiSetHardware(store.settings.aiHardware).catch(() => {});
 createRoot(document.getElementById("root")!).render(<Guard><App /></Guard>);

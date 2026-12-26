@@ -1,7 +1,7 @@
 // The wallpaper as it would look on the desktop: the whole screen, nothing on top but a small bar.
-// On Windows that's a window of its own over the app (LayerViewer here, its page in layer.tsx): the
-// app's window never changes its size, so there's nothing to flicker. Elsewhere the app's window goes
-// full screen itself (Viewer).
+// That's a window of its own over the app (LayerViewer here, its page in layer.tsx): the app's window
+// never changes its size, so there's nothing to flicker. On the Linux desktops that can't do that
+// (GNOME, X11) the app's window goes full screen itself (Viewer).
 
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { native } from "../core/native";
@@ -35,7 +35,7 @@ const sharp = (id: string) => !!stage(id)?.querySelector(".stage-full.loaded");
 
 /** The pointer's near the picture: its window is made (once) and fetches it too, so a click finds it ready. */
 export function prepare(w: Wallpaper) {
-  if (store.layered) void native.layerPrepare().then((ok) => { if (ok) return native.tell("layer", { t: "load", w } satisfies ToLayer); }).catch(() => {});
+  if (store.layered) void native.layerPrepare().then((ok) => { if (ok) return native.tell("layer", { t: "load", w } satisfies ToLayer); store.layered = false; }).catch(() => {});
 }
 
 /** The pointer and the buttons go away when the mouse rests. */
@@ -113,7 +113,7 @@ export function LayerViewer() {
       if (gone) return void native.layerClose();
       if (!place) throw new Error("no window");
       opened.current = true;
-      const at = (r: DOMRect | null, scale: number, zoom: number): Spot | null => r && { x: place[0] + r.left * d, y: place[1] + r.top * d, w: r.width * d, h: r.height * d, radius: 24 * scale * d, zoom };
+      const at = (r: DOMRect | null, scale: number, zoom: number): Spot | null => r && place[0] !== null && place[1] !== null ? { x: place[0] + r.left * d, y: place[1] + r.top * d, w: r.width * d, h: r.height * d, radius: 24 * scale * d, zoom } : null;
       await native.tell("layer", { t: "open", w, had: sharp(w.id), bar: JSON.parse(now), screen: [place[2], place[3]], from: at(spots.from, spots.pressed, spots.zoomed), home: at(spots.home, 1, 1) } satisfies ToLayer);
     })().catch(() => {
       // It can't have its own window: then the app's goes full screen.

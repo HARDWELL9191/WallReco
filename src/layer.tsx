@@ -1,4 +1,4 @@
-// The page of the full-screen picture's own window (Windows). It lies over the whole screen and is
+// The page of the full-screen picture's own window. It lies over the whole screen and is
 // see-through until the picture is drawn exactly over the one in the app; from there it grows. Closing
 // is the same backwards, and the app underneath looks the same all along.
 
@@ -10,7 +10,7 @@ import { Icon } from "./ui/icons";
 import { type Bar, EASE, frames, type Spot, still, type ToLayer, type ToMain, useIdle, ViewerBar, wait } from "./ui/viewer";
 
 if (!isTauri() && import.meta.env.DEV) Object.assign(native, (await import("./dev/mock")).mock);
-document.documentElement.classList.add("platform-windows");
+document.documentElement.classList.add(/Windows/.test(navigator.userAgent) || !isTauri() ? "platform-windows" : "platform-linux");
 window.addEventListener("contextmenu", (e) => e.preventDefault());
 
 type Open = Extract<ToLayer, { t: "open" }>;

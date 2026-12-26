@@ -10,8 +10,8 @@ export type AiHardware = "auto" | "npu" | "gpu" | "cpu";
 /** `current`: the wallpaper on the desktop. `next_at`: when it changes by itself (null: that's off). */
 export interface SwitchStatus { current: string | null; next_at: number | null; error: string | null }
 
-/** Where the page is on its monitor (x, y) and how large that is, in the monitor's own pixels. */
-export type Place = [x: number, y: number, width: number, height: number];
+/** Where the page is on its monitor (x, y; null when a desktop doesn't say) and how large that is, in the monitor's own pixels. */
+export type Place = [x: number | null, y: number | null, width: number, height: number];
 /** Two pages: the app's, and the full-screen picture's own window over it (Windows). */
 export type Side = "main" | "layer";
 

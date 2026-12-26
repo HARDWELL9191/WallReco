@@ -71,7 +71,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc -vV
       - name: Linux libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf xdg-utils zsync imagemagick xvfb ocl-icd-libopencl1 libvulkan1
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf xdg-utils zsync imagemagick xvfb ocl-icd-libopencl1 libvulkan1 libgtk-layer-shell0
       - uses: actions/cache@v5
         with:
           path: |
@@ -207,6 +207,7 @@ jobs:
           for f in libopenvino_intel_npu_plugin.so libze_loader.so.1 libze_intel_npu.so.1 libopenvino_intel_npu_compiler_loader.so libopenvino_intel_npu_compiler.so; do
             readelf -d "squashfs-root/usr/lib/WallReco/ai/openvino/$f" | grep -q 'ORIGIN' || { echo "::error::$f for the Intel NPU isn't in the AppImage, or can't find the others"; exit 1; }
           done
+          [ -e squashfs-root/usr/lib/libgtk-layer-shell.so.0 ] || { echo "::error::The library for the full-screen picture's window isn't in the AppImage"; exit 1; }
           find squashfs-root -name 'lib*appindicator3.so*' | grep -q . || { echo "::error::The tray's library isn't in the AppImage"; exit 1; }
           rm -rf squashfs-root
           [ -z "$bundled" ] || { echo "::error::The AppImage bundles graphics libraries: $bundled"; exit 1; }

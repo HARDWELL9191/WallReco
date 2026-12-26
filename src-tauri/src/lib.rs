@@ -7,7 +7,7 @@ mod amd;
 #[cfg(windows)]
 mod layer;
 #[cfg(not(windows))]
-#[path = "no_layer.rs"]
+#[path = "layer_linux.rs"]
 mod layer;
 pub mod update;
 mod outside;
@@ -316,7 +316,6 @@ pub fn run() {
         .manage(tray::Closing::default())
         .on_window_event(tray::on_window)
         .setup(|app| {
-            #[cfg(windows)]
             app.manage(layer::Layer::default());
             let resources = app.path().resource_dir()?.join("ai");
             let data = app.path().app_data_dir()?;
