@@ -1,0 +1,8 @@
+node_modules
+dist
+out
+src-tauri/target
+src-tauri/gen
+src-tauri/version.json
+src-tauri/resources/ai/*
+!src-tauri/resources/ai/.gitkeep

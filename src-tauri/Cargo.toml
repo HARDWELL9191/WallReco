@@ -1,0 +1,56 @@
+[package]
+name = "wallreco"
+version = "1.0.0"
+description = "WallReco: 4K-and-up wallpapers from Wallhaven for Linux and Windows"
+edition = "2021"
+
+[lib]
+name = "wallreco_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+tauri = { version = "2.12", features = ["tray-icon"] }
+tauri-plugin-dialog = "2.8"
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = "2.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+trash = "5"
+sha2 = "0.11"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip", "http2"] }
+tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
+# Reading the previews.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# ONNX Runtime for For You's on-device AI (JellyReco's engine), loaded at run time.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
+tauri-plugin-autostart = "2.7"
+
+[target.'cfg(windows)'.dependencies]
+# Tauri's own version: noticing when the page's process dies.
+webview2-com = "0.39.1"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Tauri's own version: noticing when the page's process dies.
+webkit2gtk = "=3.1.0"
+# How often it draws.
+libc = "0.2"
+webkit2gtk-sys = { version = "=3.1.0", features = ["v2_42"] }
+# Intel's NPU libraries from their own folder.
+libloading = "0.8"
+# Tauri's own version: the full-screen picture's window.
+gtk = "0.19"
+# The GitHub sign-in in the desktop keyring.
+secret-service = { version = "5.2", features = ["rt-tokio-crypto-rust"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

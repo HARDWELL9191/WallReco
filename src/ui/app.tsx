@@ -1,0 +1,171 @@
+// App shell, as in JellyReco: a floating glass sidebar, a page stack per tab, the right-click menu,
+// the full-screen viewer and toasts.
+
+import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import icon from "../assets/icon.png";
+import { type Route, store, type Tab, useStore } from "../core/store";
+import { updater } from "../core/updater";
+import { clearCache } from "../core/wallhaven";
+import { BrowsePage, ListPage } from "./browse";
+import { ErrorNote, Progress } from "./components";
+import { DetailPage } from "./detail";
+import { ForYouPage, Interests } from "./foryou";
+import { HomePage } from "./home";
+import { Icon } from "./icons";
+import { DownloadsPage, FavoritesPage, NotForMePage } from "./library";
+import { SettingsPage } from "./settings";
+import { Tabs } from "./tabs";
+import { LayerViewer, Viewer } from "./viewer";
+import { FirstStart } from "./welcome";
+
+export function App() {
+  const s = useStore();
+  const [seen, setSeen] = useState<Set<Tab>>(new Set(["home"]));
+  if (!seen.has(s.tab)) setSeen(new Set(seen).add(s.tab));
+
+  // F5 / Ctrl+R refreshes, Ctrl+F searches, Alt+← and the mouse back button go back.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+      if (e.key === "F5" || (ctrl && k === "r")) { e.preventDefault(); clearCache(); store.refresh++; store.notify(); }
+      else if (ctrl && k === "f") {
+        e.preventDefault();
+        store.stacks.browse = [];
+        store.tab = "browse";
+        store.viewer = null;
+        store.notify();
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".browse-search input")?.focus());
+      } else if ((e.altKey && e.key === "ArrowLeft") || (e.key === "Escape" && !store.viewer && !store.menu)) { if (store.stack().length) store.pop(); }
+    };
+    const onMouse = (e: MouseEvent) => { if (e.button === 3 && !store.viewer && store.stack().length) store.pop(); };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mouseup", onMouse);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("mouseup", onMouse); };
+  }, []);
+
+  return (
+    <>
+      <div className="shell">
+        <nav className="sidebar">
+          <div className="brand"><img src={icon} alt="" /> WallReco</div>
+          <Tabs />
+          <div className="nav-gap" />
+          <div className="nav-bottom">
+            {(updater.state === "found" || updater.state === "installing") && (
+              <button className="nav-item nav-update" disabled={updater.state === "installing"} onClick={() => void updater.install()}>
+                {updater.state === "installing" ? <Progress value={updater.progress} size={18} /> : <Icon name="download" size={20} />}
+                <span className="nav-label">{updater.state === "installing" ? "Updating" : `Update to ${updater.version}`}</span>
+              </button>
+            )}
+            <button className={`nav-item ${s.tab === "settings" ? "on" : ""}`} aria-current={s.tab === "settings" ? "page" : undefined} onClick={() => s.select("settings")}><Icon name="settings" size={20} /> <span className="nav-label">Settings</span></button>
+          </div>
+        </nav>
+        <main className="content">
+          {[...seen].map((t) => {
+            const stack = s.stack(t), top = stack.at(-1);
+            return (
+              <div key={t} className="tab" hidden={s.tab !== t}>
+                {/* The tab's first page stays mounted under opened pages, keeping its place. */}
+                <Scroll hidden={!!top}><Guard><Root tab={t} /></Guard></Scroll>
+                {stack.map((r, i) => <Scroll key={`${i}-${r.kind === "wallpaper" ? r.w.id : r.title}`} hidden={i !== stack.length - 1}><Guard><Page route={r} /></Guard></Scroll>)}
+              </div>
+            );
+          })}
+        </main>
+      </div>
+      {s.settings.interests === null ? <FirstStart /> : s.choosing && <Interests />}
+      {s.viewer && (s.layered ? <LayerViewer key={s.viewer.id} /> : <Viewer />)}
+      <CardMenu />
+      <Toasts />
+    </>
+  );
+}
+
+/** Keeps its scroll position while hidden (display: none forgets it). */
+function Scroll({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const at = useRef(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (hidden || !el) return;
+    el.style.scrollBehavior = "auto";
+    el.scrollTop = at.current;
+    el.style.scrollBehavior = "";
+  }, [hidden]);
+  return <div className="scroll" ref={ref} hidden={hidden} onScroll={(e) => { if (!hidden && e.target === ref.current) at.current = ref.current!.scrollTop; }}>{children}</div>;
+}
+
+function Root({ tab }: { tab: Tab }) {
+  switch (tab) {
+    case "home": return <HomePage />;
+    case "forYou": return <ForYouPage />;
+    case "browse": return <BrowsePage />;
+    case "favorites": return <FavoritesPage />;
+    case "downloads": return <DownloadsPage />;
+    case "notForMe": return <NotForMePage />;
+    case "settings": return <SettingsPage />;
+  }
+}
+
+function Page({ route }: { route: Route }) {
+  return route.kind === "wallpaper" ? <DetailPage hint={route.w} /> : <ListPage title={route.title} q={route.q} sort={route.sort} range={route.range} />;
+}
+
+function CardMenu() {
+  const s = useStore();
+  const ref = useRef<HTMLDivElement>(null);
+  const m = s.menu;
+  useEffect(() => {
+    if (!m) return;
+    const close = () => { store.menu = null; store.notify(); };
+    const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    window.addEventListener("mousedown", away, true);
+    window.addEventListener("scroll", away, true);
+    window.addEventListener("keydown", esc, true);
+    return () => { window.removeEventListener("mousedown", away, true); window.removeEventListener("scroll", away, true); window.removeEventListener("keydown", esc, true); };
+  }, [m]);
+  if (!m) return null;
+  const { w } = m;
+  const item = (ic: string, label: string, run: () => void) => (
+    <button className="menu-item" onClick={() => { store.menu = null; store.notify(); run(); }}><span className="menu-icon"><Icon name={ic} size={16} /></span><span className="menu-label">{label}</span></button>
+  );
+  return (
+    <div ref={ref} className="menu context-menu" style={{ left: Math.min(m.x, innerWidth - 250), top: Math.min(m.y, innerHeight - 330) }}>
+      {item("desktop", "Set as wallpaper", () => void s.apply(w))}
+      {!s.downloaded(w.id) && item("download", "Download", () => void s.download(w))}
+      {s.downloaded(w.id) && item("trash", "Delete download", () => void s.remove(w.id))}
+      {item(s.isFavorite(w.id) ? "heartFill" : "heart", s.isFavorite(w.id) ? "Remove from favorites" : "Add to favorites", () => s.toggleFavorite(w))}
+      {s.disliked.some((d) => d.id === w.id) ? item("undo", "Allow again", () => s.allow(w)) : item("thumbsDown", "Not for me", () => s.notForMe(w))}
+      <div className="menu-divider" />
+      {item("fullscreen", "View full screen", () => { store.viewer = w; store.notify(); })}
+      {item("collection", "More like this", () => s.push({ kind: "browse", title: "More like this", q: `like:${w.id}`, sort: "relevance" }))}
+      {item("external", "Open on Wallhaven", () => void s.openPage(w.url))}
+    </div>
+  );
+}
+
+function Toasts() {
+  const s = useStore();
+  return (
+    <div className="toasts" role="status">
+      {s.toasts.map((t) => (
+        <div key={t.id} className={`toast toast-${t.tone}`}>
+          <Icon name={t.tone === "success" ? "checkCircle" : "info"} size={16} />
+          <span>{t.text}</span>
+          {t.action && <button className="link-button" onClick={() => { t.action!.run(); s.dismiss(t.id); }}>{t.action.label}</button>}
+          <button className="toast-close" onClick={() => s.dismiss(t.id)} aria-label="Dismiss"><Icon name="x" size={13} /></button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export class Guard extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return <div className="page"><ErrorNote text={this.state.error.message} retry={() => this.setState({ error: null })} /></div>;
+  }
+}
