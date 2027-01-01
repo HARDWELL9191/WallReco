@@ -55,6 +55,7 @@ jobs:
       APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
       - uses: actions/checkout@v6
+        with: { fetch-depth: 0 } # every commit, for the check
       - name: Nothing personal
         if: runner.os == 'Linux'
         run: tools/no_personal.sh
